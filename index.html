@@ -311,6 +311,7 @@ const CONFIG = {
     chlorophyll: { label: 'Chlorophyll-a', unit: 'µg/L', code: '32316', ideal: 0, good: 10, poor: 25 },
   },
   demo: { waveHeight: 0.4, waveFrom: 250, period: 3.5, tempC: 14, quality: 0.85 },
+  underwaterView: { clarity: 5, minM: 8, maxM: 25 },              // 3D underwater haze drawn at clarity × estimated visibility (display only) so the seabed shows; 1 = true Bay murk
   swim: {                                                         // swim planner (SWIM): each factor scores 100 at "good", 0 at "max"
     tempMin: 10, tempCold: 13, tempGood: 18,                      // water °C: below tempMin → Not advised
     hsGood: 0.3, hsMax: 1.0,                                      // offshore significant wave height (m); ≥ hsMax → Not advised
@@ -1299,7 +1300,7 @@ function apply() {
     source: m ? `${wnd.label.replace(/^measured, /, '')} wind sensor` : `${wnd.label} (${wnd.t > Date.now() ? 'forecast' : 'hindcast'})` }; })();
   const vM = swim(() => SWIM.vis(wq));
   const visIt = vM != null && { simulated: wq.simulated, t: wq.t, value: `${vM.toFixed(1)} m`, status: vM < 1 ? 'Murky' : vM < 2.5 ? 'Limited' : 'Fairly clear',
-    detail: 'Horizontal underwater visibility from turbidity (Secchi-depth rule of thumb; see README). Not a measurement.', source: `Derived from water quality: ${wq.source}` };
+    detail: 'Horizontal underwater visibility from turbidity (Secchi-depth rule of thumb; see README). Not a measurement. The 3D underwater view is drawn clearer than this so the seabed shows.', source: `Derived from water quality: ${wq.source}` };
   const sun = swim(() => SWIM.sun(T0)), up = sun && T0 >= sun.rise && T0 <= sun.set;
   const sunIt = sun && { t: T0, value: up ? hm(sun.set) : T0 < sun.rise ? 'Before dawn' : 'After dusk', status: up ? `Sunset · rose ${hm(sun.rise)}` : `Rise ${hm(sun.rise)} · set ${hm(sun.set)}`,
     detail: `${((sun.set - sun.rise) / 3600e3).toFixed(1)} h of daylight. Do not swim in the dark: boats cannot see you.`, source: 'Computed: NOAA solar-position equations for the marina (±1 min)' };
@@ -1533,7 +1534,8 @@ renderer.setAnimationLoop(now => {
   if (Math.abs(camera.near - nearP) > 0.01) { camera.near = nearP; camera.far = nearP * 20000; camera.updateProjectionMatrix(); }
   if (under) {
     // visibility from water quality (SWIM.vis: turbidity → Secchi); without it, shortcut: ~2.5 m × clarity
-    const vis = clamp(target.vis ?? 2.5 * (1 - U.uMurk.value), 0.4, 12), depth = U.uTide.value - camera.position.y;
+    const uv = CONFIG.underwaterView, est = clamp(target.vis ?? 2.5 * (1 - U.uMurk.value), 0.4, 12), depth = U.uTide.value - camera.position.y;
+    const vis = uv.clarity === 1 ? est : clamp(est * uv.clarity, uv.minM, uv.maxM);   // shortcut: drawn clearer than the real Bay so the seabed is visible
     FOG_UW.density = 1.7 / vis;   // FogExp2 is exp(−(ρd)²): ~95 % haze at the visibility distance
     U.uUwAtt.value = 3 / vis;     // Beer–Lambert on the surface seen from below: 5 % contrast at the visibility distance
     FOG_UW.color.set('#5b6e5a').lerp(U.uTempCol.value, 0.25).lerp(MURK, U.uMurk.value * 0.4).multiplyScalar(Math.exp(-0.12 * depth));   // turbid green-grey, darker deeper
