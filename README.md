@@ -161,7 +161,7 @@ Good ≥ 70, Fair ≥ 45, else Poor. A missing temperature or wave value counts 
 carries the **weakest badge among its inputs**, so a verdict built on forecasts says ESTIMATED and one built on demo
 values says SIMULATED.
 
-**Underwater visibility** (Details tile, and the fog distance in the underwater view) comes from USGS turbidity:
+**Underwater visibility** (Details tile only; the 3D underwater view is drawn as clear water) comes from USGS turbidity:
 Secchi depth ≈ 1.7 / K_d (Poole–Atkins), K_d ≈ 0.4 + 0.07·FNU per metre (a rough fit for turbid estuaries), horizontal
 visibility ≈ 1.2 × Secchi. 0 FNU → ~5 m, 10 FNU → ~1.9 m, 25 FNU → ~0.9 m. Without turbidity it inverts the quality index;
 without any data it assumes 1.5 m. Real visibility also depends on algae, dissolved colour and light; treat it as ESTIMATED.
@@ -270,9 +270,11 @@ The quality index is the worst of three 0–1 scores (`ideal` → 1, `poor` → 
 - **White map.** Land, coastline, roads, buildings and docks are plain near-white with light shading, so only the water,
   seabed and currents carry colour.
 - **Current streaks.** Short fading streaks drift with the computed current at ×40 speed (labelled), so slow tidal flow is visible.
-- **Underwater view.** Puts the camera about 1.5 m below the surface. Underwater fog matches the estimated visibility,
-  the surface is drawn from below (brighter inside Snell's window), and suspended particles drift with the current at
-  real speed.
+- **Underwater view.** Tap the water in the normal view, then **Dive here** in the probe (or the Underwater button):
+  the camera starts at that spot, about 1.5 m below the surface (mid-depth where shallower). Without a tap it starts in
+  open water by the outer harbour. The water is drawn clear (no murk; only distant fade, `CONFIG.underwaterView.clearM`)
+  so the seabed is visible. The real Bay is far murkier: see the Visibility tile. The surface is drawn from below (brighter
+  inside Snell's window), and suspended particles drift with the current at real speed.
 - **Probe.** Tap the water for latitude/longitude, depth at MSL and at the current tide, the local current and the
   model wave height there, each labelled ESTIMATED or MODEL.
 

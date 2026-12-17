@@ -81,6 +81,8 @@
   .pr-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 15px; }
   .pr-x { width: 28px; height: 28px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
   .probe .mut { margin-top: 6px; font-size: 11px; }
+  .pr-dive { width: 100%; margin: 4px 0 6px; padding: 9px; border: 0; border-radius: 12px; background: #0a84ff; color: #fff; font-weight: 600; }
+  .pr-dive:hover { background: #2a94ff; }
   .pr-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 0; border-bottom: .5px solid var(--hair); font-size: 12px; }
   .pr-row > span { color: var(--mut); } .pr-row b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
   /* layers, legend, demo, sources (bottom-left) */
@@ -311,7 +313,7 @@ const CONFIG = {
     chlorophyll: { label: 'Chlorophyll-a', unit: 'µg/L', code: '32316', ideal: 0, good: 10, poor: 25 },
   },
   demo: { waveHeight: 0.4, waveFrom: 250, period: 3.5, tempC: 14, quality: 0.85 },
-  underwaterView: { clarity: 5, minM: 8, maxM: 25 },              // 3D underwater haze drawn at clarity × estimated visibility (display only) so the seabed shows; 1 = true Bay murk
+  underwaterView: { clearM: 300 },                                // 3D underwater view: haze-free clear water, fading only beyond this distance (display only; the real Bay is far murkier, see the Visibility tile)
   swim: {                                                         // swim planner (SWIM): each factor scores 100 at "good", 0 at "max"
     tempMin: 10, tempCold: 13, tempGood: 18,                      // water °C: below tempMin → Not advised
     hsGood: 0.3, hsMax: 1.0,                                      // offshore significant wave height (m); ≥ hsMax → Not advised
@@ -1300,7 +1302,7 @@ function apply() {
     source: m ? `${wnd.label.replace(/^measured, /, '')} wind sensor` : `${wnd.label} (${wnd.t > Date.now() ? 'forecast' : 'hindcast'})` }; })();
   const vM = swim(() => SWIM.vis(wq));
   const visIt = vM != null && { simulated: wq.simulated, t: wq.t, value: `${vM.toFixed(1)} m`, status: vM < 1 ? 'Murky' : vM < 2.5 ? 'Limited' : 'Fairly clear',
-    detail: 'Horizontal underwater visibility from turbidity (Secchi-depth rule of thumb; see README). Not a measurement. The 3D underwater view is drawn clearer than this so the seabed shows.', source: `Derived from water quality: ${wq.source}` };
+    detail: 'Horizontal underwater visibility from turbidity (Secchi-depth rule of thumb; see README). Not a measurement. The 3D underwater view is drawn as clear water, without this haze, so the seabed shows.', source: `Derived from water quality: ${wq.source}` };
   const sun = swim(() => SWIM.sun(T0)), up = sun && T0 >= sun.rise && T0 <= sun.set;
   const sunIt = sun && { t: T0, value: up ? hm(sun.set) : T0 < sun.rise ? 'Before dawn' : 'After dusk', status: up ? `Sunset · rose ${hm(sun.rise)}` : `Rise ${hm(sun.rise)} · set ${hm(sun.set)}`,
     detail: `${((sun.set - sun.rise) / 3600e3).toFixed(1)} h of daylight. Do not swim in the dark: boats cannot see you.`, source: 'Computed: NOAA solar-position equations for the marina (±1 min)' };
@@ -1413,8 +1415,9 @@ const cellOf = (e, n) => { if (!SIM) return -1; const i = Math.floor((e - SIM.x0
 const bedAt = (e, n) => { const c = cellOf(e, n); return c < 0 ? -3.5 : SIM.bed[c]; };   // seabed elevation vs MSL (m); 20 = land/breakwater
 const currentAt = (e, n) => { const i = FLOW ? FLOW.at(e, n) : -1;   // (east, north) m/s: computed field in the coves, NOAA bay current elsewhere
   return i < 0 ? { x: U.uCurAmb.value.x, y: U.uCurAmb.value.y, model: false } : { x: FLOW.u[i * 2], y: FLOW.u[i * 2 + 1], model: true }; };
-const UW = { on: false, spot: null };
-function underwaterSpot() {   // open water 1.8–3 m deep (MSL) nearest the outer harbour, so the seabed shows through the haze
+const UW = { on: false, spot: null, pick: null };   // pick: the spot last tapped on the water above the surface
+function underwaterSpot() {   // the tapped spot, else open water 1.8–3 m deep (MSL) nearest the outer harbour
+  if (UW.pick) return UW.pick;
   if (UW.spot || !SIM) return UW.spot || { e: -110, n: 60 };
   const P0 = { e: -110, n: 60 }, R = Math.round(250 / SIM.sdx), c0 = cellOf(P0.e, P0.n);
   let best = Infinity, bi = 0, bj = 0;
@@ -1429,7 +1432,7 @@ function view(kind) {
   const wasUW = UW.on; UW.on = kind === 'underwater';
   Object.assign(controls, UW.on ? LIM_UW : LIM_AIR);
   if (UW.on) {   // ~1.5 m below the surface, looking horizontally towards the marina
-    const s = underwaterSpot(), y = U.uTide.value - 1.5, dir = new THREE.Vector3(HOME.target.x - s.e, 0, HOME.target.z + s.n).normalize();
+    const s = underwaterSpot(), y = U.uTide.value - Math.min(1.5, (U.uTide.value - bedAt(s.e, s.n)) / 2), dir = new THREE.Vector3(HOME.target.x - s.e, 0, HOME.target.z + s.n).normalize();
     camera.position.set(s.e, Math.max(y, bedAt(s.e, s.n) + 0.4), -s.n);
     controls.target.copy(camera.position).addScaledVector(dir, 6); controls.target.y -= 2.5; controls.update(); return;   // ~23° down: seabed in view below the bottom UI
   }
@@ -1476,7 +1479,10 @@ function probe(p) {   // p: world point on the water surface → fills #probe; r
   const H = inSurvey ? modelWaveAt(c) : null, sd = shoreDist(c);
   const B = k => `<span class="badge ${k === 'MODEL' ? 'estimated model' : 'estimated'}">${k}</span>`;
   const row = (label, value, badge = '') => `<div class="pr-row"><span>${esc(label)}</span><b>${value} ${badge}</b></div>`;
+  const canDive = h >= 0.6;   // deep enough to put the camera under the surface
+  if (!UW.on && canDive) UW.pick = { e, n };   // tapping above the water chooses where Underwater starts
   el.innerHTML = `<div class="pr-hd"><b>This spot</b><button class="pr-x" type="button" aria-label="Close probe">✕</button></div>` +
+    (UW.on ? '' : canDive ? '<button class="pr-dive" type="button">Dive here</button>' : '<div class="mut">Too shallow to dive here at this tide.</div>') +
     row('Position', `${lat.toFixed(5)}° N, ${Math.abs(lon).toFixed(5)}° W`) +
     row('', `${Math.round(e)} m E, ${Math.round(n)} m N of ${LAT0}°, ${LON0}°`) +
     row('Depth at mean sea level', inSurvey ? `${Math.max(-bed, 0).toFixed(1)} m` : '~3.5 m (assumed)', B('ESTIMATED')) +
@@ -1486,6 +1492,7 @@ function probe(p) {   // p: world point on the water surface → fills #probe; r
     (sd != null ? row('Nearest shore or dry flat', `~${Math.round(sd)} m`, B('ESTIMATED')) : '') +
     `<div class="mut">At the time on the slider. Depth: NOAA BlueTopo survey${inSurvey ? '' : ' (outside it: assumed)'} + NOAA tide. Current: ${cur.model ? 'cove-flow model' : 'NOAA SFB1218 prediction'}. Wave: ${H != null ? 'wave-model snapshot here' : 'offshore value'}. Not safety advice.</div>`;
   el.querySelector('.pr-x').onclick = () => { el.hidden = true; marker.visible = false; };
+  const dive = el.querySelector('.pr-dive'); if (dive) dive.onclick = () => { el.hidden = true; view('underwater'); };
   el.hidden = false; marker.position.set(e, tide + 0.5, -n); marker.visible = true;
   return true;
 }
@@ -1534,8 +1541,7 @@ renderer.setAnimationLoop(now => {
   if (Math.abs(camera.near - nearP) > 0.01) { camera.near = nearP; camera.far = nearP * 20000; camera.updateProjectionMatrix(); }
   if (under) {
     // visibility from water quality (SWIM.vis: turbidity → Secchi); without it, shortcut: ~2.5 m × clarity
-    const uv = CONFIG.underwaterView, est = clamp(target.vis ?? 2.5 * (1 - U.uMurk.value), 0.4, 12), depth = U.uTide.value - camera.position.y;
-    const vis = uv.clarity === 1 ? est : clamp(est * uv.clarity, uv.minM, uv.maxM);   // shortcut: drawn clearer than the real Bay so the seabed is visible
+    const vis = CONFIG.underwaterView.clearM, depth = U.uTide.value - camera.position.y;   // shortcut: clear water by request; real Bay visibility is ~1–3 m
     FOG_UW.density = 1.7 / vis;   // FogExp2 is exp(−(ρd)²): ~95 % haze at the visibility distance
     U.uUwAtt.value = 3 / vis;     // Beer–Lambert on the surface seen from below: 5 % contrast at the visibility distance
     FOG_UW.color.set('#5b6e5a').lerp(U.uTempCol.value, 0.25).lerp(MURK, U.uMurk.value * 0.4).multiplyScalar(Math.exp(-0.12 * depth));   // turbid green-grey, darker deeper
