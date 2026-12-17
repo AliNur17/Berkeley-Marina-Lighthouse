@@ -5,39 +5,106 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Berkeley Marina 3D — live water conditions</title>
 <style>
-  :root { --bg: rgba(18, 25, 34, .88); --fg: #e9eef3; --mut: #a3b3c2; --live: #33c27a; --delayed: #f08a35; --estimated: #e8b931; --simulated: #e0534d; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #c9dcec; color: var(--fg);
-    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  :root { --fg: #fff; --mut: rgba(235, 235, 245, .62); --sec: rgba(235, 235, 245, .85); --hair: rgba(255, 255, 255, .18); --btn: rgba(120, 120, 128, .32);
+    --live: #30d158; --delayed: #ff9f0a; --estimated: #ffd60a; --simulated: #ff453a; --recorded: #64d2ff; --blue: #0a84ff; --sb: 200px;
+    --sf: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #eef1f4; color: var(--fg); font: 13px/1.35 var(--sf); letter-spacing: -.01em; -webkit-font-smoothing: antialiased; }
   [hidden] { display: none !important; }
   #app { position: fixed; inset: 0; }
-  .box { position: fixed; background: var(--bg); border-radius: 10px; padding: 10px 12px; box-shadow: 0 2px 12px rgba(0,0,0,.3); }
-  #panel { top: 10px; left: 10px; width: 310px; max-height: calc(100% - 44px); overflow: auto; overscroll-behavior: contain; }
-  #legend { bottom: 10px; right: 10px; width: 290px; max-height: calc(100% - 90px); overflow: auto; }
-  #toolbar { top: 10px; right: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: calc(100% - 360px); }
-  #banner { margin: 6px 0 2px; padding: 7px 10px; border-radius: 7px; font-weight: 600; }
-  #banner.warn { background: #f3c94bee; color: #1d1600; }
-  #banner.demo { background: #d83b36f0; color: #fff; font-size: 14px; }
-  #banner ul { margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
-  h1 { font-size: 15px; margin: 0 0 2px; }
-  summary { cursor: pointer; font-weight: 700; }
-  .card { border-top: 1px solid #ffffff26; padding: 8px 0 6px; }
-  .hd { display: flex; justify-content: space-between; align-items: center; }
-  .badge { font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 1px 7px; border-radius: 4px; color: #111; }
+  a { color: #64d2ff; }
+  /* iOS translucent bubble (MSN-Weather-style overlay on a full-screen 3D view): frosted dark glass, hairline, big radius.
+     .min collapses a bubble to its .b-pill (icon + key value); state persists in localStorage */
+  .bubble { position: fixed; z-index: 2; box-sizing: border-box; padding: 14px 16px; border-radius: 24px; color: var(--fg); overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
+    background: rgba(30, 30, 32, .5); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    border: .5px solid var(--hair); box-shadow: 0 10px 30px rgba(0, 0, 0, .2), inset 0 .5px 0 rgba(255, 255, 255, .15); transition: opacity .3s; }
+  .b-head { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; }
+  .b-head h2 { flex: 1; margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--mut); }
+  .b-min { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 17px; line-height: 1; }
+  .b-pill { display: none; }
+  .bubble.min { padding: 0; border-radius: 999px; overflow: visible; width: auto !important; min-width: 0 !important; min-height: 0 !important; max-height: none !important; }
+  .bubble.min > * { display: none !important; }
+  .bubble.min > .b-pill { display: flex !important; align-items: center; gap: 7px; padding: 10px 15px; border-radius: 999px; background: none; font-weight: 600; white-space: nowrap; }
+  .b-pill svg, .ic svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .badge { display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: .05em; line-height: 15px; padding: 0 6px; border-radius: 999px; color: #000; vertical-align: 1px; white-space: nowrap; }
   .badge.live { background: var(--live); } .badge.delayed { background: var(--delayed); }
   .badge.estimated { background: var(--estimated); } .badge.simulated { background: var(--simulated); color: #fff; }
-  .badge.recorded { background: #64d2ff; }
-  /* time scrubber, iOS-style: frosted glass, SF font stack, large white thumb, system-blue fill */
-  #timeline { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(620px, calc(100vw - 680px)); min-width: 380px;
-    box-sizing: border-box; padding: 12px 16px 8px; border-radius: 22px; color: #fff; z-index: 2;
-    background: rgba(28, 28, 30, .58); -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
-    border: .5px solid rgba(255, 255, 255, .18); box-shadow: 0 10px 30px rgba(0, 0, 0, .25), inset 0 .5px 0 rgba(255, 255, 255, .15);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; letter-spacing: -.01em;
-    transition: opacity .3s; }
+  .badge.recorded { background: var(--recorded); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #8e8e93; flex: none; } .b-pill .dot { margin: 0 4px 0 2px; }
+  .mut { color: var(--mut); font-size: 12px; }
+  button, select { font: inherit; color: #fff; background: var(--btn); border: 0; border-radius: 10px; padding: 6px 10px; cursor: pointer; transition: background .2s, transform .1s; }
+  button:hover, select:hover { background: rgba(120, 120, 128, .5); } button:active { transform: scale(.96); }
+  select option { color: #000; }
+  button:focus-visible, select:focus-visible, input:focus-visible, .tap:focus-visible, summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  summary { cursor: pointer; font-weight: 600; }
+  /* tap-to-reveal: .tap toggles .open, which shows its .t-src (source, time, detail) */
+  .t-src { display: none; margin-top: 6px; padding-top: 6px; border-top: .5px solid var(--hair); font-size: 12px; color: var(--sec); overflow-wrap: anywhere; }
+  .tap { cursor: pointer; } .tap.open > .t-src { display: block; }
+  /* hero (top-left): place, time, verdict, big water temperature, summary, warnings */
+  /* left column (hero on top, layers at the bottom) shares the height, so an expanded hero never runs under the layers bubble */
+  .col-l { position: fixed; z-index: 2; top: 16px; left: 16px; bottom: 16px; width: 344px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; pointer-events: none; }
+  .col-l > .bubble { position: relative; pointer-events: auto; }
+  #hero { width: 100%; flex: none; max-height: 62%; }
+  .h-place { font-size: 21px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  #heroWhen { color: var(--sec); font-size: 13px; }
+  .h-main { display: flex; align-items: center; gap: 14px; margin: 8px 0 6px; }
+  .h-temp { font-size: 60px; font-weight: 250; line-height: .95; letter-spacing: -.045em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .h-temp small { font-size: 26px; font-weight: 400; letter-spacing: 0; vertical-align: 24px; margin-left: 2px; }
+  .h-st { font-size: 12px; color: var(--sec); margin-top: 2px; }
+  .vp { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: 15px; color: #000; background: #8e8e93; white-space: nowrap; }
+  #verdictBox ul { margin: 2px 0 4px; padding-left: 18px; }
+  #heroSum { font-size: 13.5px; color: var(--sec); margin-top: 4px; }
+  .warn { margin-top: 10px; padding: 7px 12px; border-radius: 16px; background: rgba(255, 214, 10, .2); border: .5px solid rgba(255, 214, 10, .55); }
+  .warn summary { list-style: none; font-size: 12.5px; } .warn summary::-webkit-details-marker { display: none; }
+  .warn summary::after { content: ' ›'; color: var(--mut); } .warn[open] summary::after { content: ' ⌄'; }
+  .warn.demo { background: rgba(255, 69, 58, .88); border-color: #ff453a; } .warn.demo summary { font-size: 14px; font-weight: 700; }
+  .warn ul { margin: 6px 0 2px; padding-left: 18px; font-size: 12px; }
+  #status { margin-top: 8px; font-size: 11px; }
+  /* details tiles (right) */
+  #details { top: 80px; right: 16px; width: 344px; max-height: calc(100% - 96px); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { min-width: 0; padding: 9px 11px 8px; border-radius: 16px; background: rgba(255, 255, 255, .08); }
+  .tile.open { grid-column: 1 / -1; background: rgba(255, 255, 255, .13); }
+  .t-hd { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--mut); }
+  .t-val { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .t-st { font-size: 12px; color: var(--sec); }
+  .t-age { font-size: 11px; color: var(--mut); }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: 3px; border: .5px solid #fff8; }
+  /* controls (top-right) */
+  #toolbar { top: 16px; right: 16px; display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 999px; overflow: visible; }
+  .ic { width: 36px; height: 36px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  #quality { border-radius: 999px; padding: 8px 10px; }
+  #fps { font-size: 11px; min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
+  #toolbar .b-min { width: 36px; height: 36px; }
+  /* probe (filled by the 3D code when the water is tapped) */
+  .probe-dock { position: fixed; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%); width: 310px; }
+  .bubble.probe { position: relative; width: 100%; max-height: 60vh; padding-top: 12px; }
+  .pr-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 15px; }
+  .pr-x { width: 28px; height: 28px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
+  .probe .mut { margin-top: 6px; font-size: 11px; }
+  .pr-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 0; border-bottom: .5px solid var(--hair); font-size: 12px; }
+  .pr-row > span { color: var(--mut); } .pr-row b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  /* layers, legend, demo, sources (bottom-left) */
+  #layers { width: 296px; margin-top: auto; flex: 0 1 auto; min-height: 96px; }
+  .ly { display: flex; gap: 8px; align-items: center; min-height: 30px; cursor: pointer; }
+  .ly input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); }
+  .bar { height: 8px; border-radius: 4px; margin: 2px 0 1px 26px; }
+  .ticks { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--mut); margin: 0 0 4px 26px; font-variant-numeric: tabular-nums; }
+  .sec { border-top: .5px solid var(--hair); margin-top: 8px; padding-top: 8px; }
+  .sec p { margin: 5px 0; font-size: 12px; color: var(--sec); }
+  .keyl { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11.5px; color: var(--sec); }
+  /* day strip + hourly time scrubber (bottom centre), iOS-style: large white thumb, system-blue fill */
+  #timeline { left: 50%; bottom: 16px; transform: translateX(-50%); width: min(780px, calc(100vw - 700px)); min-width: 440px; padding: 10px 14px 6px; overflow: visible; }
   #timeline.off { opacity: .45; pointer-events: none; }
-  .tl-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-  .tl-now { border: 0; border-radius: 999px; padding: 6px 14px; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; color: #fff; background: rgba(120, 120, 128, .32); transition: background .2s, transform .1s; }
-  .tl-now:hover { background: rgba(120, 120, 128, .48); } .tl-now:active { transform: scale(.96); }
-  .tl-now.on { background: #0a84ff; }
+  .days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+  .day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px 5px; border-radius: 14px; line-height: 1.2; font-variant-numeric: tabular-nums; min-width: 0; background: none; }
+  .day:hover { background: var(--btn); } .day:disabled { opacity: .45; cursor: default; background: none; }
+  .day.on { background: var(--blue); }
+  .day .dn { font-size: 12px; font-weight: 600; }
+  .day .dt { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+  .day .dw { font-size: 10.5px; color: var(--sec); white-space: nowrap; }
+  .tl-top { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .tl-now { border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; line-height: 1; }
+  .tl-now.on { background: var(--blue); }
   #tlWhen { font-size: 17px; font-weight: 600; line-height: 1.2; }
   #tlSub { font-size: 12px; color: rgba(235, 235, 245, .6); }
   .tl-vals { margin-left: auto; text-align: right; font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; color: rgba(235, 235, 245, .88); }
@@ -55,55 +122,74 @@
   .tl-ticks { position: relative; height: 14px; margin: 2px 14px 0; font-size: 11px; color: rgba(235, 235, 245, .55); font-variant-numeric: tabular-nums; }
   .tl-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .tl-ticks b { color: #fff; font-weight: 600; }
-  .val { font-size: 21px; font-weight: 650; margin: 2px 0; }
-  .val small { font-size: 13px; font-weight: 600; color: var(--mut); margin-left: 6px; }
-  .mut { color: var(--mut); font-size: 12px; }
-  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; border: 1px solid #0006; }
-  button, select { font: inherit; color: var(--fg); background: #2b3846; border: 1px solid #ffffff30; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
-  button:hover, select:hover { background: #3a4a5c; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 1px; }
-  #demoCtl label { display: grid; grid-template-columns: 96px 1fr 58px; gap: 6px; align-items: center; margin: 4px 0; }
-  #demoCtl input { width: 100%; }
-  .ly { display: flex; gap: 8px; align-items: center; min-height: 28px; margin-top: 4px; cursor: pointer; }
-  .ly input { width: 18px; height: 18px; margin: 0; accent-color: #0a84ff; }
-  .bar { height: 12px; border-radius: 3px; margin: 3px 0 1px; border: 1px solid #0006; }
-  .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--mut); }
-  .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 6px 0; }
-  #legend p { margin: 6px 0; }
-  #compass { width: 30px; height: 30px; border-radius: 50%; background: #2b3846; display: grid; place-items: center; font-weight: 800; font-size: 11px; border: 1px solid #ffffff30; }
-  #compass span { display: block; line-height: 1; text-align: center; color: #ff8a80; }
+  #demoCtl label { display: grid; grid-template-columns: 92px 1fr 50px; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
+  #demoCtl input { width: 100%; accent-color: var(--blue); }
+  #compass { width: 36px; height: 36px; border-radius: 50%; background: var(--btn); display: grid; place-items: center; font-weight: 700; font-size: 10px; flex: none; }
+  #compass span { display: block; line-height: 1.05; text-align: center; font-size: 11px; } #compass span::first-line { color: #ff453a; }
   #labels div { position: fixed; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap; font-weight: 650; font-size: 12px;
     color: #1c2733; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; }
   #fatal { position: fixed; inset: 0; display: grid; place-items: center; background: #1b2430; z-index: 10; padding: 20px; }
   #fatal div { max-width: 560px; background: #2b3846; padding: 18px 22px; border-radius: 10px; font-size: 14px; }
-  @media (max-width: 760px) { #panel { width: calc(100% - 44px); max-height: 40%; padding: 8px 10px; } .val { font-size: 18px; } #legend { display: none; } #toolbar { top: auto; bottom: 10px; left: 10px; max-width: none; gap: 4px; justify-content: space-between; padding: 6px 8px; }
-    #toolbar button, #toolbar select { padding: 6px 7px; font-size: 12px; } .ql, #fps { display: none; } #timeline { width: calc(100% - 20px); min-width: 0; bottom: 70px; } }
+  /* --sb = space taken by the bottom strip (set from JS); narrow screens stack bubbles above it */
+  @media (max-width: 1180px) {
+    #timeline { left: 16px; right: 16px; width: auto; min-width: 0; transform: none; }
+    #timeline.min { left: 50%; right: auto; transform: translateX(-50%); }
+    .col-l { bottom: var(--sb); }
+    #details { max-height: calc(100% - 80px - var(--sb)); } }
+  @media (max-width: 760px) {
+    .col-l { display: contents; } .col-l > .bubble { position: fixed; }
+    #hero { top: 8px; left: 8px; right: 66px; width: auto; padding: 10px 12px; max-height: 45%; } #hero.min { right: auto; }
+    .h-place { font-size: 17px; } .h-temp { font-size: 42px; } .h-temp small { font-size: 18px; vertical-align: 16px; } .vp { font-size: 13px; padding: 4px 10px; }
+    .h-main { margin: 4px 0; } #heroSum { font-size: 12.5px; } #status { margin-top: 4px; }
+    #toolbar { top: 8px; right: 8px; flex-direction: column; gap: 5px; padding: 5px; border-radius: 26px; }
+    #quality { width: 42px; padding: 6px 0; font-size: 11px; text-align: center; } #fps { display: none; }
+    #timeline { left: 8px; right: 8px; bottom: 8px; padding: 8px 8px 4px; border-radius: 22px; } .days { gap: 3px; } .tl-vals { font-size: 12px; }
+    #details, #layers { top: auto; bottom: var(--sb); left: 8px; right: 8px; width: auto; max-height: calc(100% - var(--sb) - 250px); z-index: 4; }
+    #details:not(.min), #layers:not(.min) { bottom: calc(var(--sb) + 50px); }   /* open sheet sits above the row of pills */
+    #details.min { left: auto; } #layers.min { right: auto; }
+    .probe-dock { top: auto; bottom: calc(var(--sb) + 56px); left: 8px; right: 8px; width: auto; transform: none; } }
 </style>
 </head>
 <body>
 <div id="app" role="img" aria-label="3D map of Berkeley Marina with animated water"></div>
 <div id="labels" aria-hidden="true"></div>
 
-<aside id="panel" class="box" aria-label="Water conditions">
-  <h1>Berkeley Marina · water conditions</h1>
+<!-- UI: MSN-Weather structure. Every .bubble[data-b] can be minimised to its .b-pill; data-b="phone" starts minimised on phones. -->
+<div class="col-l">
+<section id="hero" class="bubble" data-b aria-label="Swim conditions at Berkeley Marina">
+  <div class="b-head"><div style="flex:1"><div class="h-place">Berkeley Marina</div><div id="heroWhen">Now · swim conditions</div></div>
+    <button class="b-min" aria-label="Minimise conditions">−</button></div>
+  <div id="heroMain" class="tap" tabindex="0" role="button" aria-expanded="false" aria-label="Water temperature and swim verdict; tap for sources and reasons">
+    <div class="h-main"><div class="h-temp" id="heroNum">–</div><div><div id="verdict"></div><div class="h-st" id="heroSt"></div></div></div>
+    <div class="t-src" id="heroSrc"></div>
+  </div>
+  <div id="heroSum"></div>
+  <details id="warn" class="warn" hidden><summary id="warnSum"></summary><ul id="warnList"></ul></details>
   <div id="status" class="mut" aria-live="polite">Loading…</div>
-  <div id="banner" hidden role="alert"></div>
-  <section class="card" id="c-wq"></section>
-  <section class="card" id="c-wave"></section>
-  <section class="card" id="c-temp"></section>
-  <section class="card" id="c-tide"></section>
-  <section class="card" aria-label="Water colour layers">
-    <b>Colour the water by</b>
-    <label class="ly"><input type="checkbox" id="lyTemp" checked> Temperature</label>
-    <div class="bar" id="tempBar"></div><div class="ticks" id="tempTicks"></div>
-    <label class="ly"><input type="checkbox" id="lyDepth"> Depth at current tide <span class="mut">(modelled coves)</span></label>
-    <div class="bar" id="depthBar"></div><div class="ticks" id="depthTicks"></div>
-    <label class="ly"><input type="checkbox" id="lyMove"> Movement <span class="mut">(surface water speed)</span></label>
-    <div class="bar" id="moveBar"></div><div class="ticks" id="moveTicks"></div>
-    <div class="mut">Ticked layers are blended; none ticked = natural colour. Poor water quality still muddies it.</div>
-  </section>
-  <section class="card">
-    <label><input type="checkbox" id="demo"> <b>Demo mode</b> (simulated values, adjustable)</label>
+  <button class="b-pill" aria-label="Expand conditions" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg><span id="heroPill">Berkeley Marina</span></button>
+</section>
+
+<section id="layers" class="bubble" data-b="phone" aria-label="Water colour layers, legend and sources">
+  <div class="b-head"><h2>Colour the water by</h2><button class="b-min" aria-label="Minimise layers">−</button></div>
+  <label class="ly"><input type="checkbox" id="lyTemp" checked> Temperature</label>
+  <div class="bar" id="tempBar"></div><div class="ticks" id="tempTicks"></div>
+  <label class="ly"><input type="checkbox" id="lyDepth"> Depth at tide <span class="mut">(modelled coves)</span></label>
+  <div class="bar" id="depthBar"></div><div class="ticks" id="depthTicks"></div>
+  <label class="ly"><input type="checkbox" id="lyMove"> Movement <span class="mut">(current + waves)</span></label>
+  <div class="bar" id="moveBar"></div><div class="ticks" id="moveTicks"></div>
+  <div class="mut">Ticked layers blend; none ticked = natural colour. Land, roads and buildings are plain white: only water and seabed carry colour.</div>
+  <div class="sec">
+    <div class="mut">Water quality: poorer water is browner, cloudier and carries foam streaks</div>
+    <div class="bar" id="wqBar" style="margin-left:0"></div><div class="ticks" style="margin-left:0"><span>Poor</span><span>Fair</span><span>Good</span></div>
+    <label class="ly"><input type="checkbox" id="tracers" checked> Current streaks <span class="mut">(drift sped up ×40)</span></label>
+  </div>
+  <div class="sec keyl">
+    <span><span class="badge live">LIVE</span> recent measurement</span><span><span class="badge delayed">DELAYED</span> old measurement</span>
+    <span><span class="badge recorded">RECORDED</span> past measurement</span><span><span class="badge estimated">ESTIMATED</span> model, forecast, derived</span>
+    <span><span class="badge simulated">SIMULATED</span> demo, not real</span>
+  </div>
+  <div class="sec">
+    <label class="ly"><input type="checkbox" id="demo"> <b>Demo mode</b> <span class="mut">(simulated values)</span></label>
     <div id="demoCtl" hidden>
       <label>Wave height <input type="range" data-k="waveHeight" min="0" max="3" step="0.05"><output></output></label>
       <label>Waves from <input type="range" data-k="waveFrom" min="0" max="359" step="1"><output></output></label>
@@ -111,62 +197,69 @@
       <label>Water temp <input type="range" data-k="tempC" min="6" max="24" step="0.5"><output></output></label>
       <label>Water quality <input type="range" data-k="quality" min="0" max="1" step="0.05"><output></output></label>
     </div>
-  </section>
-</aside>
-
-<div id="toolbar" class="box" role="toolbar" aria-label="Camera and quality">
-  <button id="vTop">Top-down</button>
-  <button id="vAngled">Angled</button>
-  <button id="vReset">Reset camera</button>
-  <label><span class="ql">Quality</span> <select id="quality" aria-label="Rendering quality">
-    <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-  <span id="fps" class="mut" aria-hidden="true"></span>
-  <div id="compass" title="North" aria-hidden="true"><span>▲<br>N</span></div>
+  </div>
+  <details class="sec"><summary>Sources &amp; help</summary>
+    <p><b>Wave model:</b> in Brickyard Cove, South Cove and the marina, waves are computed over the surveyed seabed: they bend over shoals, grow in shallows, wrap round breakwaters, reflect off walls, break where too steep, and are carried and Doppler-shifted by the tidal current. Whitecaps grow with waves and wind.</p>
+    <p class="mut">Drag: orbit · right-drag / two fingers: pan · wheel / pinch: zoom · tap the water to probe it · bottom strip: pick a day or hour.</p>
+    <p class="mut">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL), baked <span id="baked"></span>.
+       Seabed: NOAA BlueTopo bathymetry (public domain). Conditions: NOAA CO-OPS tides, currents, temperature and wind; USGS Water Data (public domain); <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0).</p>
+  </details>
+  <button class="b-pill" aria-label="Expand layers and legend" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3 2 7.5 12 12l10-4.5zM2 12l10 4.5L22 12M2 16.5 12 21l10-4.5"/></svg><span id="lyPill">Layers</span></button>
+</section>
 </div>
 
-<aside id="legend" class="box" aria-label="Legend">
-  <details open><summary>Legend</summary>
-    <p><b>Water quality</b> — poorer water is browner, less see-through and carries foam streaks</p>
-    <div class="bar" id="wqBar"></div>
-    <div class="ticks"><span>Poor</span><span>Fair</span><span>Good</span></div>
-    <p><b>Waves</b> — height sets amplitude, direction sets travel, period sets wavelength. White crests = whitecaps (more with bigger waves / stronger wind).</p>
-    <p><b>Wave model</b> — in Brickyard Cove, South Cove and the marina, waves are computed over the surveyed seabed: they bend over shoals, grow in shallows, wrap round breakwaters, reflect off walls and break (white surf) where too steep for the depth. The seabed shows through clear, shallow water; mudflats dry out at low tide. Colour layers are in the conditions panel.</p>
-    <div class="keys">
-      <span><i class="sw" style="background:#e3dece"></i>Land</span><span><i class="sw" style="background:#b4d39b"></i>Park / grass</span>
-      <span><i class="sw" style="background:#ebe5da"></i>Building</span><span><i class="sw" style="background:#c6c3bb"></i>Parking</span>
-      <span><i class="sw" style="background:#fbfbf8"></i>Road / path</span><span><i class="sw" style="background:#f2c46b"></i>Freeway (I-80)</span>
-      <span><i class="sw" style="background:#a58a62"></i>Dock / pier</span><span><i class="sw" style="background:#8d8578"></i>Breakwater</span>
-    </div>
-    <p><span class="badge live">LIVE</span> recent measurement ·
-       <span class="badge delayed">DELAYED</span> measurement, but old ·
-       <span class="badge recorded">RECORDED</span> past measurement (time slider) ·
-       <span class="badge estimated">ESTIMATED</span> model, forecast or derived ·
-       <span class="badge simulated">SIMULATED</span> demo, not real</p>
-    <p class="mut">Left-drag: orbit · Right-drag / Ctrl-drag: pan · Wheel: zoom · Arrow keys: pan (click the map first) · Bottom slider: history and forecast</p>
-    <p class="mut">Map data © <a href="https://www.openstreetmap.org/copyright" style="color:#8fd0ff">OpenStreetMap</a> contributors (ODbL), baked <span id="baked"></span>.
-       Seabed: NOAA BlueTopo bathymetry (public domain). Conditions: NOAA CO-OPS, USGS Water Data (public domain), <a href="https://open-meteo.com/" style="color:#8fd0ff">Open-Meteo</a> (CC BY 4.0).</p>
-  </details>
-</aside>
+<section id="details" class="bubble" data-b="phone" aria-label="Details">
+  <div class="b-head"><h2>Details · tap a tile for its source</h2><button class="b-min" aria-label="Minimise details">−</button></div>
+  <div class="tiles">
+    <div id="t-temp" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-wave" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-cur" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-tide" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-wq" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-wind" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-vis" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+    <div id="t-sun" class="tile tap" tabindex="0" role="button" aria-expanded="false"></div>
+  </div>
+  <button class="b-pill" aria-label="Expand details" aria-expanded="false"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg><span id="detPill">Details</span></button>
+</section>
 
-<div id="timeline" role="group" aria-label="History and forecast">
+<div id="toolbar" class="bubble" data-b role="toolbar" aria-label="Camera and quality">
+  <div id="compass" title="North" aria-hidden="true"><span>▲<br>N</span></div>
+  <button id="vTop" class="ic" title="Top-down, north up" aria-label="Top-down view"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="1.6"/></svg></button>
+  <button id="vAngled" class="ic" title="Angled view" aria-label="Angled view"><svg viewBox="0 0 24 24"><path d="M8 6h13l-5 12H3z"/></svg></button>
+  <button id="vUnder" class="ic" title="Underwater view" aria-label="Underwater view"><svg viewBox="0 0 24 24"><path d="M2 7c2.5-2.5 4.5-2.5 7 0s4.5 2.5 7 0 4.5-2.5 6 0"/><circle cx="9" cy="14" r="1.6"/><circle cx="14.5" cy="18" r="2.2"/><circle cx="16" cy="12" r="1"/></svg></button>
+  <button id="vReset" class="ic" title="Reset camera" aria-label="Reset camera"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5"/></svg></button>
+  <select id="quality" aria-label="Rendering quality" title="Rendering quality">
+    <option value="low">Low</option><option value="medium">Med</option><option value="high">High</option></select>
+  <span id="fps" class="mut" aria-hidden="true"></span>
+  <button class="b-min" aria-label="Minimise camera controls">−</button>
+  <button class="b-pill" aria-label="Expand camera controls" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m12 6 2.5 6h-5z"/></svg><span>View</span></button>
+</div>
+<div class="probe-dock"><div id="probe" class="bubble probe" hidden aria-live="polite"></div></div>
+
+<section id="timeline" class="bubble" data-b role="group" aria-label="Day, history and forecast">
+  <div id="days" class="days" aria-label="Days: tap to jump to the best swim window"></div>
   <div class="tl-top">
     <button id="tlNow" class="tl-now on">Now</button>
     <div><div id="tlWhen">Now</div><div id="tlSub">Live conditions</div></div>
     <div id="tlVals" class="tl-vals"></div>
+    <button class="b-min" aria-label="Minimise timeline">−</button>
   </div>
   <div class="tl-track">
-    <span class="tl-cap" id="tlCap">Wave height</span>
+    <span class="tl-cap" id="tlCap">Swim score</span>
     <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
-      <defs><linearGradient id="tlG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a84ff" stop-opacity=".45"/><stop offset="1" stop-color="#0a84ff" stop-opacity="0"/></linearGradient></defs>
-      <path id="tlArea" fill="url(#tlG)"/>
-      <path id="tlPast" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-      <path id="tlFut" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <defs><linearGradient id="tlS" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0"><stop offset="0" stop-color="#0a84ff"/></linearGradient></defs>
+      <g id="tlBest" fill="rgba(255,255,255,.16)"></g>
+      <path id="tlArea" fill="url(#tlS)" fill-opacity=".25"/>
+      <path id="tlPast" fill="none" stroke="url(#tlS)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      <path id="tlFut" fill="none" stroke="url(#tlS)" stroke-width="2" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
       <line x1="40" x2="40" y1="0" y2="30" stroke="rgba(255,255,255,.35)" stroke-width="1" vector-effect="non-scaling-stroke"/>
     </svg>
     <input type="range" id="tl" min="-48" max="72" step="1" value="0" aria-label="Time: drag left for history, right for forecast">
   </div>
   <div class="tl-ticks"><span style="left:0%">−2d</span><span style="left:20%">−1d</span><span style="left:40%"><b>Now</b></span><span style="left:60%">+1d</span><span style="left:80%">+2d</span><span style="left:100%">+3d</span></div>
-</div>
+  <button class="b-pill" aria-label="Expand day strip and timeline" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="tlPill">Now</span></button>
+</section>
 <div id="fatal" hidden><div id="fatalMsg"></div></div>
 
 <!-- Map geometry: generated by tools/bake-osm.mjs from OpenStreetMap. Do not edit by hand. -->
@@ -203,6 +296,7 @@ const CONFIG = {
     { id: '9414863', name: 'Richmond', lat: 37.9283, lon: -122.4000 },
     { id: '9414750', name: 'Alameda', lat: 37.7720, lon: -122.3003 },
   ],
+  currentStation: { id: 'SFB1218', name: 'Emeryville Marina', lat: 37.84332, lon: -122.32537, bin: 1 },   // NOAA current predictions (harmonic)
   usgsStations: [                                                 // USGS continuous water quality, tried in order
     { id: 'USGS-374938122251801', name: 'SF Bay, NE shore Alcatraz Island', lat: 37.8272, lon: -122.4217 },
     { id: 'USGS-374811122235001', name: 'SF Bay at Pier 17, San Francisco', lat: 37.8030, lon: -122.3973 },
@@ -217,6 +311,14 @@ const CONFIG = {
     chlorophyll: { label: 'Chlorophyll-a', unit: 'µg/L', code: '32316', ideal: 0, good: 10, poor: 25 },
   },
   demo: { waveHeight: 0.4, waveFrom: 250, period: 3.5, tempC: 14, quality: 0.85 },
+  swim: {                                                         // swim planner (SWIM): each factor scores 100 at "good", 0 at "max"
+    tempMin: 10, tempCold: 13, tempGood: 18,                      // water °C: below tempMin → Not advised
+    hsGood: 0.3, hsMax: 1.0,                                      // offshore significant wave height (m); ≥ hsMax → Not advised
+    swimmerMs: 0.8, curGood: 0.2, curMax: 0.6,                    // bay current (m/s) vs a typical recreational swimmer (~0.8 m/s)
+    windGood: 5, windMax: 12,                                     // wind at 10 m (m/s); ≥ windMax (Beaufort 6) → Not advised
+    twilightMin: 30, slackMh: 0.05, slackBonus: 5,                // low-light margin (min); slack tide |rise rate| < 5 cm/h gives a bonus
+    good: 70, fair: 45, windowTol: 5, visDefault: 1.5,            // verdict cut-offs; best-window tolerance; visibility (m) without data
+  },
 };
 const QUALITY = {   // seg: water grid; waves/chop: wave components in the shader; pixelRatio cap; simDx: wave-model cell (m)
   low:    { seg: 160, waves: 4, chop: 3, pixelRatio: 1,   antialias: false, fpsCap: 30, simDx: 5 },
@@ -247,17 +349,23 @@ renderer.setSize(innerWidth, innerHeight);
 $('app').appendChild(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); showFatal('<b>The GPU context was lost</b> (driver reset or low video memory). Reload the page; if it repeats, choose Low quality.'); });
 
-const SKY = new THREE.Color('#c9dcec');
+// Light neutral sky (screen-space vertical gradient: one background quad); the horizon colour doubles as the distance fog
+const SKY = new THREE.Color('#eef0f2'), SKY_TOP = '#d3dbe2';
+const skyTex = (() => { const c = Object.assign(document.createElement('canvas'), { width: 2, height: 256 }), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, SKY_TOP); g.addColorStop(0.55, '#e6eaee'); g.addColorStop(1, '#' + SKY.getHexString()); x.fillStyle = g; x.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const scene = new THREE.Scene();
-scene.background = SKY;
-scene.fog = new THREE.Fog(SKY, 5000, 15000);
+scene.background = skyTex;
+const FOG_AIR = new THREE.Fog(SKY, 5000, 15000), FOG_UW = new THREE.FogExp2('#47594f', 0.5);   // above / below the water surface
+scene.fog = FOG_AIR;
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 2, 40000);
 const controls = new OrbitControls(camera, renderer.domElement);
-Object.assign(controls, { enableDamping: true, screenSpacePanning: false, maxPolarAngle: 1.45, minDistance: 40, maxDistance: 9000 });
+const LIM_AIR = { maxPolarAngle: 1.45, minDistance: 40, maxDistance: 9000 }, LIM_UW = { maxPolarAngle: Math.PI - 0.05, minDistance: 0.5, maxDistance: 25 };
+Object.assign(controls, { enableDamping: true, screenSpacePanning: false }, LIM_AIR);
 renderer.domElement.tabIndex = 0; controls.listenToKeyEvents(renderer.domElement);   // arrows stay with sliders when they have focus
 const sunDir = new THREE.Vector3(-0.35, 0.72, 0.6).normalize();
-scene.add(new THREE.HemisphereLight('#ffffff', '#b3ab94', 1.5));
-const sun = new THREE.DirectionalLight('#fff3df', 1.9); sun.position.copy(sunDir); scene.add(sun);
+scene.add(new THREE.HemisphereLight('#ffffff', '#a9abad', 1.25));
+const sun = new THREE.DirectionalLight('#fffaf2', 1.6); sun.position.copy(sunDir); scene.add(sun);
 
 // ---------------- static geometry from OpenStreetMap ----------------
 const LAND = 3;   // land/quay height above the water datum (m)
@@ -304,31 +412,44 @@ function ribbons(items) {   // [flatXY, offset, width, y, colour] → flat strip
 }
 const lambert = (o = {}) => new THREE.MeshLambertMaterial(o);
 const overlay = (color, k) => lambert({ color, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k });
+// Seabed: Lambert plus procedural mottling (patches and sand ripples) so the bottom reads as ground through underwater haze.
+// shortcut: noise, not real sediment texture; upgrade with a backscatter/sediment map if one is ever baked in.
+const bedMat = o => Object.assign(lambert(o), { onBeforeCompile: s => {
+  s.vertexShader = 'varying vec2 vBedW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBedW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+  s.fragmentShader = `varying vec2 vBedW;
+    float bh(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float bn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(bh(i), bh(i + vec2(1, 0)), f.x), mix(bh(i + vec2(0, 1)), bh(i + vec2(1, 1)), f.x), f.y); }
+    ` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    diffuseColor.rgb *= 0.72 + 0.3 * bn(vBedW * 0.25) + 0.18 * bn(vBedW * 1.7) + 0.1 * sin(vBedW.x * 9.0 + 3.0 * bn(vBedW * 0.8));`);
+} });
 
 const waterHoles = GEO.water.map(a => vecs(a));
-const landGeoms = GEO.land.map(a => { const o = vecs(a); return paint(prism(o, -12, LAND + 12, waterHoles.filter(h => pipV(h[0], o))), '#e3dece', '#958c76'); });
+// White map: everything but water and seabed is near-white; small tone steps keep the geometry readable
+const WHITE = { land: '#e9e9e7', wall: '#bdbdba', green: '#e4e7e2', sand: '#efeee9', paved: '#f1f1ef', dock: '#d6d0c6', dockSide: '#aaa499',
+  rock: '#c9c9c5', rockSide: '#a9a9a5', roof: '#f7f7f6', bWall: '#d9d9d6' };
+const landGeoms = GEO.land.map(a => { const o = vecs(a); return paint(prism(o, -12, LAND + 12, waterHoles.filter(h => pipV(h[0], o))), WHITE.land, WHITE.wall); });
 // shortcut: everything east of the baked box is treated as land (Berkeley/Oakland hills), so the horizon never shows false water there
 const [, wy0, wx1, wy1] = GEO.wide;
-landGeoms.push(paint(prism(vecs([wx1, wy0 - 30000, wx1 + 30000, wy0 - 30000, wx1 + 30000, wy1 + 30000, wx1, wy1 + 30000]), -12, LAND + 12), '#e3dece', '#958c76'));
+landGeoms.push(paint(prism(vecs([wx1, wy0 - 30000, wx1 + 30000, wy0 - 30000, wx1 + 30000, wy1 + 30000, wx1, wy1 + 30000]), -12, LAND + 12), WHITE.land, WHITE.wall));
 addMesh(landGeoms, lambert({ vertexColors: true }));
-addMesh(GEO.green.map(a => flat(vecs(a), LAND + 0.04)), overlay('#b4d39b', 1), 1);
-addMesh(GEO.sand.map(a => flat(vecs(a), LAND + 0.04)), overlay('#ecdfb2', 1), 1);
-addMesh(GEO.paved.map(a => flat(vecs(a), LAND + 0.06)), overlay('#c6c3bb', 2), 2);
-const ROAD_COL = ['#f2c46b', '#fbfbf8', '#d8cfb8'].map(c => new THREE.Color(c)), DOCK_COL = new THREE.Color('#a58a62');
+addMesh(GEO.green.map(a => flat(vecs(a), LAND + 0.04)), overlay(WHITE.green, 1), 1);
+addMesh(GEO.sand.map(a => flat(vecs(a), LAND + 0.04)), overlay(WHITE.sand, 1), 1);
+addMesh(GEO.paved.map(a => flat(vecs(a), LAND + 0.06)), overlay(WHITE.paved, 2), 2);
+const ROAD_COL = ['#ffffff', '#fdfdfd', '#f8f8f7'].map(c => new THREE.Color(c)), DOCK_COL = new THREE.Color(WHITE.dock);
 addMesh([ribbons([
   ...GEO.roads.map(r => [r, 2, r[1], LAND + 0.08 + (2 - r[0]) * 0.02, ROAD_COL[r[0]]]),
   ...GEO.pierLines.filter(r => !r[0]).map(r => [r, 2, r[1], LAND, DOCK_COL]),
 ])], Object.assign(overlay('#ffffff', 3), { vertexColors: true }), 3);
-addMesh(GEO.pierAreas.filter(a => !a[0]).map(a => paint(prism(vecs(a, 1), 2.5, 0.6), '#a58a62', '#6f5b40')), lambert({ vertexColors: true }));
+addMesh(GEO.pierAreas.filter(a => !a[0]).map(a => paint(prism(vecs(a, 1), 2.5, 0.6), WHITE.dock, WHITE.dockSide)), lambert({ vertexColors: true }));
 const floats = [   // floating docks sit ~0.5 m above the water and move with the tide (position.y = tide)
   addMesh([ribbons(GEO.pierLines.filter(r => r[0]).map(r => [r, 2, r[1], 0.55, DOCK_COL]))], Object.assign(overlay('#ffffff', 3), { vertexColors: true }), 3),
-  addMesh(GEO.pierAreas.filter(a => a[0]).map(a => paint(prism(vecs(a, 1), 0.2, 0.35), '#a58a62', '#6f5b40')), lambert({ vertexColors: true })),
+  addMesh(GEO.pierAreas.filter(a => a[0]).map(a => paint(prism(vecs(a, 1), 0.2, 0.35), WHITE.dock, WHITE.dockSide)), lambert({ vertexColors: true })),
 ].filter(Boolean);
 addMesh(GEO.breakwaters.map(a => { const p = vecs(a), l = [], r = [];
   p.forEach((v, i) => { const d = p[Math.min(i + 1, p.length - 1)].clone().sub(p[Math.max(i - 1, 0)]).normalize(), n = new THREE.Vector2(-d.y, d.x).multiplyScalar(4.5);
     l.push(v.clone().add(n)); r.unshift(v.clone().sub(n)); });
-  return paint(prism([...l, ...r], -12, 14.5), '#8d8578', '#6e675c'); }), lambert({ vertexColors: true }));
-addMesh(GEO.buildings.map(a => paint(prism(vecs(a, 1), LAND, a[0]), '#cfc8bc', '#ebe5da')), lambert({ vertexColors: true }));
+  return paint(prism([...l, ...r], -12, 14.5), WHITE.rock, WHITE.rockSide); }), lambert({ vertexColors: true }));
+addMesh(GEO.buildings.map(a => paint(prism(vecs(a, 1), LAND, a[0]), WHITE.roof, WHITE.bWall)), lambert({ vertexColors: true }));
 
 // Water-colour layers: the legend bars and the shader are generated from the same stops.
 const RAMPS = {
@@ -371,51 +492,155 @@ const SIM = (() => {
   }
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
   g.setIndex(idx); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, lambert({ vertexColors: true, side: THREE.DoubleSide })));
+  scene.add(new THREE.Mesh(g, bedMat({ vertexColors: true, side: THREE.DoubleSide })));
   return { x0, y0, W, H, sdx, NX, NY, bed, half: dx / 2, tMin: 7 * sdx / Math.sqrt(9.81 * 2.5) };   // tMin: ≥ 7 cells per wavelength in 2.5 m of water
 })();
 
 {   // flat bay floor everywhere else (Open-Meteo/JONSWAP waves assume ~4 m), with a hole over the surveyed seabed
   const sh = new THREE.Shape(vecs([-40000, -40000, 40000, -40000, 40000, 40000, -40000, 40000]));
   if (SIM) { const a = SIM.x0 + SIM.half, b = SIM.y0 + SIM.half, c = SIM.x0 + SIM.W - SIM.half, d = SIM.y0 + SIM.H - SIM.half; sh.holes.push(new THREE.Path(vecs([a, b, c, b, c, d, a, d]))); }
-  scene.add(new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, -3.5, 0), lambert({ color: '#6f6a4e' })));
+  scene.add(new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2).translate(0, -3.5, 0), bedMat({ color: '#6f6a4e' })));
 }
 
-// ---------------- GPU wave model: time-dependent mild-slope equation over the bathymetry ----------------
-// η_tt = ∇·(c·cg ∇η) − (ω² − k²·c·cg) η − μ η_t   (Smith & Sprinks / Copeland form, one frequency ω)
-// gives refraction, shoaling, diffraction round breakwaters and (partial) reflection off walls. μ adds bottom friction, riprap absorption and
-// depth-limited breaking (H > 0.78 h). Open edges relax towards the incoming wave (upwave) or absorb it (downwave).
+// ---------------- currents: bay current at the open edges + tidal filling and draining of the coves ----------------
+// Shallow flats are friction-dominated, so depth-integrated flux follows a Manning-type law q = −h^{5/3}·∇ψ with continuity
+// ∇·q = −∂η/∂t (the tide's rise fills the coves through their mouths). The problem is linear, so it is solved once at load for
+// three unit cases (edge flow 1 m/s east, 1 m/s north, tide rising 1 m/s) and the live field is their weighted sum.
+// shortcut: quasi-steady, depth at mean sea level, no inertia, eddies or wind drift; fine for the slow (<0.3 m/s) flows here,
+// upgrade to a shallow-water solver if strong jets or eddies matter.
+// Conjugate-gradient solves for the three current fields. Self-contained (it runs in a Web Worker): uses only its argument.
+function solveFlow({ N, nx, c, K, h, F, isEdge, unk, NB, W, sc }) {
+  const nbr = (i, f) => i + [1, -1, nx, -nx][f];
+  let worst = 0;
+  function solve(src, edgeVal) {   // Jacobi-preconditioned conjugate gradient on Σ F·(ψc − ψn) = −src·c², edges fixed (Dirichlet)
+    const psi = new Float64Array(N), b = new Float64Array(N), D = new Float64Array(N), r = new Float64Array(N), z = new Float64Array(N), p = new Float64Array(N), Ap = new Float64Array(N);
+    for (let i = 0; i < N; i++) if (K[i] && isEdge[i]) psi[i] = edgeVal(i % nx, (i / nx) | 0);
+    for (const i of unk) { let s = -src * c * c; for (let f = 0; f < 4; f++) { const w = F[i * 4 + f]; if (!w) continue; D[i] += w; const n = nbr(i, f); if (isEdge[n]) s += w * psi[n]; } b[i] = s; }
+    const A = (x, out) => { for (let u = 0, L = unk.length; u < L; u++) { const i = unk[u], o = u * 4;
+      out[i] = D[i] * x[i] - W[o] * x[NB[o]] - W[o + 1] * x[NB[o + 1]] - W[o + 2] * x[NB[o + 2]] - W[o + 3] * x[NB[o + 3]]; } };
+    let rz = 0, bb = 0;
+    for (const i of unk) { r[i] = b[i]; z[i] = r[i] / D[i]; p[i] = z[i]; rz += r[i] * z[i]; bb += b[i] * b[i]; }
+    let it = 0, rr = bb;
+    for (; it < 3000 && rr > 1e-10 * bb; it++) {   // residual 1e-5: plenty for velocities
+      A(p, Ap); let pAp = 0; for (const i of unk) pAp += p[i] * Ap[i];
+      const al = rz / pAp; let rz1 = 0; rr = 0;
+      for (const i of unk) { psi[i] += al * p[i]; r[i] -= al * Ap[i]; z[i] = r[i] / D[i]; rz1 += r[i] * z[i]; rr += r[i] * r[i]; }
+      for (const i of unk) p[i] = z[i] + rz1 / rz * p[i];
+      rz = rz1;
+    }
+    worst = Math.max(worst, bb ? rr / bb : 0);
+    const u = new Float32Array(N * 2);   // velocity = face-averaged flux / depth, (east, north)
+    for (let i = 0; i < N; i++) if (K[i]) {
+      const q = f => F[i * 4 + f] ? -F[i * 4 + f] * (f % 2 ? psi[i] - psi[nbr(i, f)] : psi[nbr(i, f)] - psi[i]) / c : null;
+      const avg = (a, b2) => a === null ? (b2 ?? 0) : b2 === null ? a : (a + b2) / 2;
+      u[i * 2] = avg(q(0), q(1)) / h[i]; u[i * 2 + 1] = avg(q(2), q(3)) / h[i];
+    }
+    return u;
+  }
+  const Bx = solve(0, x => -(x + 0.5) * c / sc), By = solve(0, (x, y) => -(y + 0.5) * c / sc), Br = solve(1, () => 0);
+  return { Bx, By, Br, ok: worst <= 1e-9, worst };
+}
+const FLOW = SIM && (() => {
+  const c = 10, nx = Math.round(SIM.W / c), ny = Math.round(SIM.H / c), N = nx * ny, H_REF = 2.5;   // H_REF: depth at the NOAA current station
+  const h = new Float32Array(N), K = new Float32Array(N);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {   // 3×3 samples of the wave-model grid per 10 m cell
+    let wet = 0, d = 0;
+    for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) {
+      const fi = clamp(Math.floor((i + (a + 0.5) / 3) * c / SIM.sdx), 0, SIM.NX - 1), fj = clamp(Math.floor((j + (b + 0.5) / 3) * c / SIM.sdx), 0, SIM.NY - 1);
+      const z = SIM.bed[fj * SIM.NX + fi]; if (z < 10) { wet++; d += Math.max(-z, 0.1); }
+    }
+    if (wet >= 5) { h[j * nx + i] = d / wet; K[j * nx + i] = (d / wet) ** (5 / 3); }
+  }
+  const edge = i => { const x = i % nx, y = (i / nx) | 0; return x === 0 || y === 0 || x === nx - 1 || y === ny - 1; };
+  { // water not connected to an open edge (closed ponds) cannot exchange flow: treat as land
+    const seen = new Uint8Array(N), stack = [];
+    for (let i = 0; i < N; i++) if (K[i] && edge(i)) { seen[i] = 1; stack.push(i); }
+    while (stack.length) { const i = stack.pop(), x = i % nx;
+      for (const n of [x < nx - 1 && i + 1, x > 0 && i - 1, i + nx < N && i + nx, i - nx >= 0 && i - nx]) if (n !== false && K[n] && !seen[n]) { seen[n] = 1; stack.push(n); } }
+    for (let i = 0; i < N; i++) if (!seen[i]) { K[i] = 0; h[i] = 0; }
+  }
+  const F = new Float64Array(N * 4);   // face conductances E, W, N, S (harmonic mean; 0 = wall or outside)
+  for (let i = 0; i < N; i++) if (K[i]) { const x = i % nx, y = (i / nx) | 0;
+    [x < nx - 1 && i + 1, x > 0 && i - 1, y < ny - 1 && i + nx, y > 0 && i - nx].forEach((n, f) => { if (n !== false && K[n]) F[i * 4 + f] = 2 * K[i] * K[n] / (K[i] + K[n]); }); }
+  const nbr = (i, f) => i + [1, -1, nx, -nx][f];
+  const isEdge = new Uint8Array(N); for (let i = 0; i < N; i++) isEdge[i] = edge(i);
+  const unk = Int32Array.from({ length: N }, (_, i) => i).filter(i => K[i] && !isEdge[i]);
+  const NB = new Int32Array(unk.length * 4), W = new Float64Array(unk.length * 4);   // per unknown: interior neighbours and weights (0 = none)
+  unk.forEach((i, u) => { for (let f = 0; f < 4; f++) { const w = F[i * 4 + f], n = nbr(i, f); if (w && !isEdge[n]) { NB[u * 4 + f] = n; W[u * 4 + f] = w; } } });
+  const d = { N, nx, c, K, h, F, isEdge, unk, NB, W, sc: H_REF ** (2 / 3) }, t0 = performance.now();
+  let B = null, last = null;
+  const u = new Float32Array(N * 2), half = new Uint16Array(N * 2);
+  const tex = new THREE.DataTexture(half, nx, ny, THREE.RGFormat, THREE.HalfFloatType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  const wet = []; for (let i = 0; i < N; i++) if (K[i]) wet.push(i);
+  const flow = { nx, ny, c, N, h, u, tex, wet, ms: 0,
+    set(Ux, Uy, rate) {   // m/s east, m/s north at the edges; tide rise rate m/s (still water until the solve finishes)
+      last = [Ux, Uy, rate]; if (!B) return;
+      for (let i = 0; i < N * 2; i++) { u[i] = clamp(Ux * B.Bx[i] + Uy * B.By[i] + rate * B.Br[i], -1.5, 1.5); half[i] = THREE.DataUtils.toHalfFloat(u[i]); }
+      tex.needsUpdate = true;
+    },
+    at(x, y) { const ix = Math.floor((x - SIM.x0) / c), iy = Math.floor((y - SIM.y0) / c);   // cell index, −1 on land or outside
+      return ix < 0 || iy < 0 || ix >= nx || iy >= ny || !K[ix + iy * nx] ? -1 : ix + iy * nx; },
+  };
+  const done = r => { B = r; flow.ms = performance.now() - t0; console.assert(r.ok, 'current solver did not converge', r.worst); if (last) flow.set(...last); };
+  try {   // off the main thread so the page stays responsive (~1 s on a laptop)
+    const w = new Worker(URL.createObjectURL(new Blob([`onmessage = e => postMessage((${solveFlow})(e.data));`], { type: 'text/javascript' })));
+    w.onmessage = e => { done(e.data); w.terminate(); };
+    w.onerror = e => { e.preventDefault(); w.terminate(); done(solveFlow(d)); };
+    w.postMessage(d);
+  } catch { done(solveFlow(d)); }
+  return flow;
+})();
+
+// ---------------- GPU wave model: time-dependent mild-slope equation over the bathymetry, with currents ----------------
+// D²η = ∇·(c·cg ∇η) − (σ² − k²·c·cg) η − μ Dη,  D = ∂t + U·∇   (Kirby 1984 form, one absolute frequency ω)
+// The current U carries the waves (advection) and Doppler-shifts them: ω = σ(k) + k·U, so waves shorten against the current and
+// lengthen with it, and bend across current gradients. Depth gives refraction, shoaling, diffraction round breakwaters and
+// (partial) reflection off walls. μ adds bottom friction, riprap absorption and depth-limited breaking (H > 0.78 h).
+// Open edges relax towards the incoming wave (upwave) or absorb it (downwave).
 const SIM_GLSL = /* glsl */`
-  uniform sampler2D uBed;
+  uniform sampler2D uBed, uFlow;
   uniform float uDt, uOmega, uTide, uAmp, uTime, uDx, uKRef, uSponge;
   uniform vec2 uDirEN, uSize;
   float kOf(float h) { float k0 = uOmega * uOmega / 9.81; return k0 / pow(tanh(pow(k0 * h, 0.75)), 0.6667); }
-  // state: r = surface elevation η, g = η_t, b = c·cg of this cell (cached so neighbours reuse it; 0 = dry), a = k
+  // state: r = surface elevation η, g = Dη, b = c·cg of this cell (cached so neighbours reuse it; 0 = dry), a = k
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy), N = ivec2(resolution) - 1;
     float h = uTide - texelFetch(uBed, p, 0).r;
     if (h < 0.05) { gl_FragColor = vec4(0.0); return; }   // land, breakwater or dry mudflat
     vec4 s = texelFetch(state, p, 0);
-    float hc = max(h, 0.15), k = kOf(hc), kh = k * hc, c = uOmega / k, a0 = c * c * 0.5 * (1.0 + 2.0 * kh / sinh(2.0 * kh)), lap = 0.0, walls = 0.0;
+    vec2 pos = (vec2(p) + 0.5) * uDx, U = texture(uFlow, pos / uSize).rg;   // current (east, north) m/s
+    float hc = max(h, 0.15), Ud = dot(U, uDirEN), k = kOf(hc);
+    for (int i = 0; i < 3; i++) {   // Newton on ω = σ(k) + k·U·d (Doppler)
+      float t = tanh(k * hc), sg = sqrt(9.81 * k * t), ds = 9.81 * (t + k * hc * (1.0 - t * t)) / (2.0 * sg);
+      k = max(k - (sg + k * Ud - uOmega) / max(ds + Ud, 0.3 * ds), 1e-4);
+    }
+    float kh = k * hc, sigma = max(uOmega - k * Ud, 0.3 * uOmega), c = sigma / k;   // σ: frequency felt in the moving water
+    float a0 = c * c * 0.5 * (1.0 + 2.0 * kh / sinh(2.0 * kh)), lap = 0.0, walls = 0.0;
     ivec2 off[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    float en[4], vn[4];
     for (int i = 0; i < 4; i++) {
       vec4 q = texelFetch(state, clamp(p + off[i], ivec2(0), N), 0);
-      if (q.b <= 0.0) { walls += 1.0; continue; }   // wall, shoreline or dry flat: no flux, so waves reflect
+      bool dry = q.b <= 0.0;
+      en[i] = dry ? s.r : q.r; vn[i] = dry ? s.g : q.g;   // zero gradient into walls
+      if (dry) { walls += 1.0; continue; }   // wall, shoreline or dry flat: no flux, so waves reflect
       lap += 0.5 * (a0 + q.b) * (q.r - s.r);
     }
     lap /= uDx * uDx;
-    float A = length(vec2(s.r, s.g / uOmega)), brk = max(0.0, 2.0 * A / (0.78 * hc) - 1.0);
-    float mu = 0.015 * A * uOmega / hc + 2.0 * uOmega * brk + 0.6 * uOmega * walls;   // friction, breaking, rubble shores absorb part of each reflection
-    float v = (s.g + uDt * (lap - (uOmega * uOmega - k * k * a0) * s.r)) / (1.0 + mu * uDt);
-    float eta = s.r + uDt * v;
-    vec2 pos = (vec2(p) + 0.5) * uDx;
+    // upwind U·∇ for η and Dη (stable: |U|·dt/dx ≪ 1)
+    float advE = (U.x * (U.x > 0.0 ? s.r - en[1] : en[0] - s.r) + U.y * (U.y > 0.0 ? s.r - en[3] : en[2] - s.r)) / uDx;
+    float advV = (U.x * (U.x > 0.0 ? s.g - vn[1] : vn[0] - s.g) + U.y * (U.y > 0.0 ? s.g - vn[3] : vn[2] - s.g)) / uDx;
+    float A = length(vec2(s.r, s.g / sigma)), brk = max(0.0, 2.0 * A / (0.78 * hc) - 1.0);
+    float mu = 0.015 * A * sigma / hc + 2.0 * sigma * brk + 0.6 * sigma * walls;   // friction, breaking, rubble shores absorb part of each reflection
+    float v = (s.g + uDt * (lap - (sigma * sigma - k * k * a0) * s.r - advV)) / (1.0 + mu * uDt);
+    float eta = s.r + uDt * (v - advE);
     vec4 e = vec4(pos.x, uSize.x - pos.x, pos.y, uSize.y - pos.y);   // distance to W, E, S, N edges
     float d = min(min(e.x, e.y), min(e.z, e.w)), sp = 1.0 - smoothstep(0.0, uSponge, d);
     if (sp > 0.0) {
       vec2 nIn = d == e.x ? vec2(1, 0) : d == e.y ? vec2(-1, 0) : d == e.z ? vec2(0, 1) : vec2(0, -1);
       float inc = smoothstep(-0.1, 0.3, dot(uDirEN, nIn)), ph = uKRef * dot(uDirEN, pos) - uOmega * uTime, r = min(sp * sp * 3.0 * uDt, 1.0);
       eta = mix(eta, inc * uAmp * sin(ph), r);
-      v = mix(v, -inc * uAmp * uOmega * cos(ph), r);
+      v = mix(v, -inc * uAmp * sigma * cos(ph), r);
     }
     gl_FragColor = vec4(eta, v, a0, k);
   }`;
@@ -427,7 +652,7 @@ const MODEL = SIM && (() => {
   const bedTex = new THREE.DataTexture(SIM.bed, SIM.NX, SIM.NY, THREE.RedFormat, THREE.FloatType); bedTex.needsUpdate = true;
   const v = gpu.addVariable('state', SIM_GLSL, gpu.createTexture());
   gpu.setVariableDependencies(v, [v]);
-  Object.assign(v.material.uniforms, { uBed: { value: bedTex }, uDt: { value: 0.05 }, uOmega: { value: 1 }, uTide: { value: 0 }, uAmp: { value: 0 },
+  Object.assign(v.material.uniforms, { uBed: { value: bedTex }, uFlow: { value: FLOW.tex }, uDt: { value: 0.05 }, uOmega: { value: 1 }, uTide: { value: 0 }, uAmp: { value: 0 },
     uTime: { value: 0 }, uDx: { value: SIM.sdx }, uKRef: { value: 0.1 }, uSponge: { value: 150 }, uDirEN: { value: new THREE.Vector2(1, 0) },
     uSize: { value: new THREE.Vector2(SIM.W, SIM.H) } });
   const err = gpu.init();
@@ -443,12 +668,15 @@ const U = {
   uW: { value: Array.from({ length: NW }, () => new THREE.Vector4()) }, uAmp: { value: new Array(NW).fill(0) },
   uC: { value: Array.from({ length: NC }, () => new THREE.Vector4()) }, uCAmp: { value: new Array(NC).fill(0) },
   uCalm: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+  uCurOff: { value: new THREE.Vector2() }, uCurAmb: { value: new THREE.Vector2() }, uFlow: { value: FLOW ? FLOW.tex : null },
+  uFlowBox: { value: SIM ? new THREE.Vector4(SIM.x0, SIM.y0, SIM.W, SIM.H) : new THREE.Vector4() },
   uTempCol: { value: new THREE.Color('#1fae6f') }, uNatural: { value: NATURAL }, uMurk: { value: 0.2 }, uLayers: { value: new THREE.Vector3(1, 0, 0) },
   uOpacity: { value: 0.7 }, uWhitecap: { value: 0 }, uScum: { value: 0 }, uTide: { value: 0 }, uOmega: { value: 1 }, uSpeedOut: { value: 0 },
   uState: { value: null }, uBedTex: { value: MODEL ? MODEL.bedTex : null }, uSimAmp: { value: 0.1 }, uSponge: { value: 150 },
   uRegion: { value: SIM ? new THREE.Vector4(SIM.x0 + SIM.sdx / 2, -(SIM.y0 + SIM.H - SIM.sdx / 2), SIM.x0 + SIM.W - SIM.sdx / 2, -(SIM.y0 + SIM.sdx / 2)) : new THREE.Vector4() },   // model cell centres
-  uSun: { value: sunDir }, uZenith: { value: new THREE.Color('#7fb2dc') }, uHorizon: { value: new THREE.Color('#dbe8f2') },
-  uFogColor: { value: scene.fog.color }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far },
+  uSun: { value: sunDir }, uZenith: { value: new THREE.Color('#9db6cc') }, uHorizon: { value: new THREE.Color('#e8edf1') },   // reflected sky, near the neutral backdrop
+  uFogColor: { value: FOG_AIR.color }, uFogNear: { value: FOG_AIR.near }, uFogFar: { value: FOG_AIR.far },
+  uUwCol: { value: FOG_UW.color }, uUwAtt: { value: 1 },   // underwater: in-scattered colour, attenuation per metre (from visibility)
 };
 // Sheltered water outside the modelled area (e.g. Aquatic Park lagoon): rounded boxes where waves drop to ~12%
 [...GEO.marina, ...GEO.water].slice(0, 4).forEach((a, i) => {
@@ -458,6 +686,7 @@ const U = {
 });
 const WAVE_GLSL = /* glsl */`
   uniform float uTime, uHs, uSteep, uTide, uOmega, uSponge;
+  uniform vec2 uCurOff;   // distance the bay current has carried the surface (Gerstner waves, ripples and scum drift with it)
   uniform vec4 uW[NW]; uniform float uAmp[NW];
   uniform vec4 uCalm[4], uRegion;
   varying vec3 vWorld; varying float vH, vCalm, vViewZ, vSim, vA, vBrk, vDepth, vWet; varying vec3 vSimN;
@@ -487,11 +716,11 @@ const WATER_VS = WAVE_GLSL + /* glsl */`
     vec3 d = vec3(0.0);
     for (int i = 0; i < NW; i++) {
       float k = uW[i].z, a = uAmp[i] * amp * (1.0 - smoothstep(0.8, 1.6, k * cell));   // skip waves shorter than ~5 cells
-      float ph = k * dot(uW[i].xy, wp.xz) - uW[i].w * uTime + float(i) * 1.93;
+      float ph = k * dot(uW[i].xy, wp.xz - uCurOff) - uW[i].w * uTime + float(i) * 1.93;
       d.xz += uW[i].xy * min(uSteep / (k * float(NW)), a) * cos(ph);   // Gerstner: crests sharpen, no loops
       d.y += a * sin(ph);
     }
-    vSim = 0.0; vA = 0.0; vBrk = 0.0; vDepth = 3.5 + uTide; vWet = 1.0;   // outside the survey: flat 3.5 m bay floor vSimN = vec3(0.0, 1.0, 0.0);
+    vSim = 0.0; vA = 0.0; vBrk = 0.0; vDepth = 3.5 + uTide; vWet = 1.0; vSimN = vec3(0.0, 1.0, 0.0);   // outside the survey: flat 3.5 m bay floor
   #ifdef SIM
     ivec2 c = ivec2(gcell), N = textureSize(uState, 0) - 1;
     vec4 s = texelFetch(uState, c, 0);
@@ -513,6 +742,12 @@ const WATER_FS = WAVE_GLSL + /* glsl */`
   uniform float uChop, uWhitecap, uScum, uOpacity, uFogNear, uFogFar, uMurk, uSpeedOut, uSimAmp;
   uniform vec4 uC[NC]; uniform float uCAmp[NC];
   uniform vec3 uTempCol, uNatural, uLayers, uSun, uZenith, uHorizon, uFogColor;
+  uniform sampler2D uFlow; uniform vec4 uFlowBox; uniform vec2 uCurAmb;
+  uniform vec3 uUwCol; uniform float uUwAtt;
+  vec2 curAt(vec2 w) {   // current (east, north) m/s: computed field in the modelled area, the bay current elsewhere
+    vec2 uv = (vec2(w.x, -w.y) - uFlowBox.xy) / max(uFlowBox.zw, vec2(1.0));
+    return uFlowBox.z > 0.0 && uv == clamp(uv, 0.0, 1.0) ? texture(uFlow, uv).rg : uCurAmb;
+  }
   ${glslRamp('depthRamp', RAMPS.depth.stops)}
   ${glslRamp('moveRamp', RAMPS.move.stops)}
   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -529,7 +764,7 @@ const WATER_FS = WAVE_GLSL + /* glsl */`
     vec3 n = vec3(0.0, 1.0, 0.0);
     for (int i = 0; i < NW; i++) {   // analytic normal of the same waves, per pixel, faded once shorter than ~4 px
       float k = uW[i].z, a = uAmp[i] * amp * (1.0 - smoothstep(0.6, 1.6, k * px));
-      float ph = k * dot(uW[i].xy, p) - uW[i].w * uTime + float(i) * 1.93;
+      float ph = k * dot(uW[i].xy, p - uCurOff) - uW[i].w * uTime + float(i) * 1.93;
       n.xz -= uW[i].xy * (k * a * cos(ph));
       n.y -= k * min(uSteep / (k * float(NW)), a) * sin(ph);
     }
@@ -537,12 +772,23 @@ const WATER_FS = WAVE_GLSL + /* glsl */`
     float local = mix(vCalm, ratio, vSim);                        // shelter factor for ripples and whitecaps
     n = mix(n, vSimN, vSim);
     for (int i = 0; i < NC; i++) {   // short wind ripples: shading only
-      float k = uC[i].z, ph = k * dot(uC[i].xy, p) - uC[i].w * uTime + float(i) * 2.71;
+      float k = uC[i].z, ph = k * dot(uC[i].xy, p - uCurOff) - uC[i].w * uTime + float(i) * 2.71;
       n.xz -= uC[i].xy * (k * uCAmp[i] * uChop * max(local, 0.15) * (1.0 - smoothstep(0.6, 1.6, k * px)) * cos(ph));
     }
     n = normalize(n);
+    if (!gl_FrontFacing) {   // surface seen from below: Snell's window overhead, total internal reflection outside it
+      vec3 d = normalize(vWorld - cameraPosition), tr = refract(d, -n, 1.333);   // view ray going up; zero beyond the critical angle (48.6°)
+      float win = smoothstep(0.0, 0.25, tr.y);   // soft rim instead of the sharp edge (ripples blur it anyway)
+      vec3 sky = mix(uHorizon, uZenith, clamp(tr.y * 1.6, 0.0, 1.0)) * 3.5 + vec3(1.0, 0.95, 0.85) * pow(max(dot(tr, uSun), 0.0), 60.0) * 6.0;
+      // shortcut: sky radiance ≫ light scattered in the water, so the window outshines the haze even through 1–2 visibility lengths;
+      // the reflected underside is a darkened haze colour (no reflection of the seabed); upgrade with a planar reflection if needed
+      vec3 col = mix(uUwCol * 0.55, sky, win), haze = uUwCol * (1.0 + 0.5 * max(d.y, 0.0));
+      gl_FragColor = vec4(mix(haze, col, exp(-uUwAtt * length(vWorld - cameraPosition))), 1.0);
+      #include <colorspace_fragment>
+      return;
+    }
     // water colour: average of the ticked layers (temperature, depth, movement), then muddied by poor water quality
-    float hh = max(vDepth, 0.05), speed = mix(uSpeedOut * vCalm, vA * uOmega / tanh(kOf(hh) * hh), vSim);
+    float hh = max(vDepth, 0.05), speed = mix(uSpeedOut * vCalm, vA * uOmega / tanh(kOf(hh) * hh), vSim) + length(curAt(p));   // peak water speed: orbital + current
     vec3 sum = uLayers.x * uTempCol + uLayers.y * vSim * depthRamp(vDepth) + uLayers.z * moveRamp(speed);
     float cnt = uLayers.x + uLayers.y * vSim + uLayers.z;
     vec3 body = mix(cnt > 0.01 ? sum / cnt : uNatural, vec3(0.42, 0.39, 0.25), uMurk * 0.6);
@@ -556,7 +802,7 @@ const WATER_FS = WAVE_GLSL + /* glsl */`
     float t = 0.9 - 0.35 * uWhitecap;   // higher sea state → lower threshold → more crests break
     float whitecap = min(uWhitecap * 5.0, 1.0) * local * smoothstep(0.4, 0.95, 0.5 + 0.5 * crest) * smoothstep(t, t + 0.08, fn);
     float surf = vSim * smoothstep(0.0, 0.5, vBrk) * smoothstep(0.25, 0.6, fn);   // depth-limited breaking from the model
-    float scum = uScum * smoothstep(0.62, 0.9, noise(p * 0.03 + vec2(0.0, uTime * 0.01)) * 0.7 + fn * 0.3);
+    float scum = uScum * smoothstep(0.62, 0.9, noise((p - uCurOff) * 0.03 + vec2(0.0, uTime * 0.01)) * 0.7 + fn * 0.3);
     float foam = clamp(whitecap + surf + scum * 0.6, 0.0, 1.0);
     col = mix(col, vec3(0.92, 0.93, 0.9), foam);
     float att = mix(0.7, 2.0, clamp((uOpacity - 0.6) / 0.36, 0.0, 1.0));   // light attenuation per metre (the bay is turbid: Secchi depth ~1 m)
@@ -564,7 +810,7 @@ const WATER_FS = WAVE_GLSL + /* glsl */`
     gl_FragColor = vec4(mix(col, uFogColor, smoothstep(uFogNear, uFogFar, vViewZ)), mix(op, 1.0, max(fres, foam)));
     #include <colorspace_fragment>
   }`;
-const waterMat = sim => new THREE.ShaderMaterial({ uniforms: U, transparent: true, defines: sim ? { NW, NC, SIM: 1 } : { NW, NC }, vertexShader: WATER_VS, fragmentShader: WATER_FS });
+const waterMat = sim => new THREE.ShaderMaterial({ uniforms: U, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, defines: sim ? { NW, NC, SIM: 1 } : { NW, NC }, vertexShader: WATER_VS, fragmentShader: WATER_FS });
 const water = new THREE.Mesh(
   (() => {   // grid dense at the centre (~4000/seg m spacing) and coarse far out; the mesh follows the camera target
     const g = new THREE.PlaneGeometry(2, 2, Q.seg, Q.seg).rotateX(-Math.PI / 2), p = g.attributes.position, R = 20000, c = 9;
@@ -588,6 +834,83 @@ if (MODEL) {   // modelled area: one vertex per model cell, displaced by the mod
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('gcell', new THREE.BufferAttribute(Gc, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   const m = new THREE.Mesh(g, waterMat(true)); m.frustumCulled = false; scene.add(m);
 } else U.uRegion.value.set(0, 0, 0, 0);   // no model: Gerstner water everywhere
+
+// Current streaks: particles carried by the computed current (sped up ×40 so slow flows are visible), drawn as screen-space
+// ribbons from the head back along the local velocity, white with a dark rim so they read over any water colour
+const TRACERS = FLOW && (() => {
+  const n = Q.seg > 200 ? 2400 : 1200, LIFE = 20, SPEEDUP = 40, TAIL_S = 2, HX = new Float32Array(n), HZ = new Float32Array(n), AGE = new Float32Array(n);
+  const spawn = (k, age) => { const i = FLOW.wet[Math.floor(Math.random() * FLOW.wet.length)];
+    HX[k] = SIM.x0 + (i % FLOW.nx + Math.random()) * FLOW.c; HZ[k] = -(SIM.y0 + (Math.floor(i / FLOW.nx) + Math.random()) * FLOW.c); AGE[k] = age; };
+  for (let k = 0; k < n; k++) spawn(k, Math.random() * LIFE);
+  const P = new Float32Array(n * 12), O = new Float32Array(n * 12), A = new Float32Array(n * 4), SK = new Float32Array(n * 8), idx = new Uint32Array(n * 6);
+  for (let k = 0; k < n; k++) { SK.set([1, 0, -1, 0, 1, 1, -1, 1], k * 8); idx.set([0, 2, 1, 1, 2, 3].map(v => v + k * 4), k * 6); }   // counter-clockwise on screen   // (side, 0 head / 1 tail)
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('other', new THREE.BufferAttribute(O, 3));
+  g.setAttribute('age', new THREE.BufferAttribute(A, 1)); g.setAttribute('sk', new THREE.BufferAttribute(SK, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const uni = { uY: { value: 0 }, uW: { value: 5 * renderer.getPixelRatio() }, uRes: { value: new THREE.Vector2(1, 1) } };
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: uni,
+    vertexShader: /* glsl */`attribute vec3 other; attribute vec2 sk; attribute float age; uniform float uY, uW; uniform vec2 uRes; varying float vA, vS, vT;
+      void main() {
+        vec4 a = projectionMatrix * viewMatrix * vec4(position.x, uY, position.z, 1.0), b = projectionMatrix * viewMatrix * vec4(other.x, uY, other.z, 1.0);
+        vec2 d = a.xy / a.w - b.xy / b.w; d *= uRes; float L = length(d); d = L > 1e-3 ? d / L : vec2(sk.y < 0.5 ? 1.0 : -1.0, 0.0);   // outward along the streak; slack water: a dot
+        vec2 f = sk.y < 0.5 ? d : -d;   // head direction, so both ends put side +1 on the same side
+        a.xy += (d * 0.5 + vec2(-f.y, f.x) * sk.x) * 0.5 * uW / uRes * a.w;   // half-width out sideways and as a round-ish cap
+        gl_Position = a; vA = sin(3.14159 * clamp(age / ${LIFE.toFixed(1)}, 0.0, 1.0)); vS = sk.x; vT = sk.y;
+      }`,
+    fragmentShader: /* glsl */`varying float vA, vS, vT;
+      void main() { float s = abs(vS), core = 1.0 - smoothstep(0.35, 0.6, s);
+        gl_FragColor = vec4(mix(vec3(0.03, 0.08, 0.14), vec3(1.0), core), vA * (1.0 - 0.85 * vT) * mix(0.5, 1.0, core) * (1.0 - smoothstep(0.8, 1.0, s))); }` }));
+  mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh);
+  const box = $('tracers'), res = new THREE.Vector2();
+  return { update(dt, under) {
+    mesh.visible = box.checked && !under; if (!mesh.visible) return;
+    uni.uY.value = U.uTide.value + 0.45; renderer.getDrawingBufferSize(res); uni.uRes.value.set(res.x / 2, res.y / 2);
+    for (let k = 0; k < n; k++) {
+      let i = FLOW.at(HX[k], -HZ[k]);
+      AGE[k] += dt;
+      if (i < 0 || AGE[k] > LIFE) { spawn(k, 0); i = FLOW.at(HX[k], -HZ[k]); if (i < 0) continue; }
+      const ue = FLOW.u[i * 2], un = FLOW.u[i * 2 + 1];
+      HX[k] += ue * dt * SPEEDUP; HZ[k] -= un * dt * SPEEDUP;
+      const tx = HX[k] - ue * SPEEDUP * TAIL_S, tz = HZ[k] + un * SPEEDUP * TAIL_S, o = k * 12;   // tail: where the head was TAIL_S ago (straight-line shortcut)
+      P[o] = P[o + 3] = O[o + 6] = O[o + 9] = HX[k]; P[o + 2] = P[o + 5] = O[o + 8] = O[o + 11] = HZ[k];
+      P[o + 6] = P[o + 9] = O[o] = O[o + 3] = tx; P[o + 8] = P[o + 11] = O[o + 2] = O[o + 5] = tz;
+      A[k * 4] = A[k * 4 + 1] = A[k * 4 + 2] = A[k * 4 + 3] = AGE[k];
+    }
+    g.attributes.position.needsUpdate = g.attributes.other.needsUpdate = g.attributes.age.needsUpdate = true;
+  } };
+})();
+
+// Underwater "marine snow": suspended particles in a box around the camera, drifting with the real (not sped-up) local current.
+// Positions wrap in the vertex shader, so the CPU only integrates one drift offset per frame.
+// shortcut: one current sample (at the camera) for the whole ±5 m box, fine because the current field is on a 10 m grid.
+const SNOW = (() => {
+  const n = Q.seg > 200 ? 3000 : 1500, B = 5, P = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i++) P[i] = Math.random() * 2 * B;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  const uni = { uCam: { value: new THREE.Vector3() }, uDrift: { value: new THREE.Vector3() }, uTide: U.uTide, uTime: U.uTime, uAtt: U.uUwAtt, uCol: U.uUwCol,
+    uPx: { value: 1 } };
+  const pts = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: uni,
+    vertexShader: /* glsl */`uniform vec3 uCam, uDrift; uniform float uTime, uPx, uTide; varying float vF, vUp;
+      void main() {
+        vec3 w = mod(position + uDrift - uCam + ${B.toFixed(1)}, ${(2 * B).toFixed(1)}) + uCam - ${B.toFixed(1)};
+        w += 0.03 * sin(uTime * vec3(0.7, 0.5, 0.9) + position * 3.0);   // turbulent jiggle
+        vec4 mv = viewMatrix * vec4(w, 1.0); float z = max(-mv.z, 0.05);
+        vF = (1.0 - smoothstep(${(B - 1.5).toFixed(1)}, ${B.toFixed(1)}, length(w - uCam))) * smoothstep(0.1, 0.4, z); vUp = step(w.y, uTide);
+        gl_Position = projectionMatrix * mv; gl_PointSize = clamp(uPx * 0.006 / z, 1.5, 8.0);
+      }`,
+    fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uAtt; varying float vF, vUp;
+      void main() { float r = length(gl_PointCoord - 0.5); if (r > 0.5 || vUp < 0.5) discard;
+        gl_FragColor = vec4(mix(vec3(0.9, 0.9, 0.82), uCol, 0.2), vF * 0.9 * smoothstep(0.5, 0.2, r));
+        #include <colorspace_fragment>
+      }` }));
+  pts.frustumCulled = false; pts.renderOrder = 6; pts.visible = false; scene.add(pts);
+  return { update(dt, under, cur) {
+    pts.visible = under; if (!under) return;
+    uni.uCam.value.copy(camera.position);
+    uni.uDrift.value.x += cur.x * dt; uni.uDrift.value.z -= cur.y * dt; uni.uDrift.value.y -= 0.002 * dt;   // world z = −north; ~2 mm/s settling
+    uni.uPx.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));   // pixels per metre at 1 m distance; flakes ~4 mm
+  } };
+})();
 const CELL = 2 * 20000 / 10 / Q.seg;   // centre grid spacing (R / (1 + c) * 2 / seg); snapping to it keeps waves from swimming
 
 // Wave components for Hs = 1 m. Hs = 4σ and σ² = Σa²/2, so a_i = w_i / (4·sqrt(Σw²/2)).
@@ -694,6 +1017,9 @@ const waveItem = (hs, from, period, meta) => ({ ...meta, hs, from, period, value
   detail: `From ${compass(from)} (${Math.round(from)}°) · period ${period.toFixed(1)} s` });
 const tideItem = (h, rise, meta) => ({ ...meta, h, value: `${h < 0 ? '−' : '+'}${Math.abs(h).toFixed(2)} m`, status: rise == null ? 'vs mean sea level' : rise ? 'Rising' : 'Falling',
   detail: 'Height above mean sea level. Sets the water depth in the wave model; mudflats dry near low tide.' });
+const curItem = (speed, dir, meta) => ({ ...meta, speed, dir, value: `${(speed * 100).toFixed(0)} cm/s`,
+  status: speed < 0.015 ? 'Slack water' : `toward ${compass(dir)} (${Math.round(dir)}°)`,
+  detail: 'Bay current on the flats. Inside the coves the flow is computed from it and from the tide filling or draining them; currents carry and stretch the waves.' });
 const tempItem = (c, meta) => ({ ...meta, c, value: `${c.toFixed(1)} °C`, status: `${(c * 9 / 5 + 32).toFixed(0)} °F · ` + (c < 11 ? 'Cold' : c < 15 ? 'Cool' : c < 19 ? 'Mild' : 'Warm') });
 function wqItem(m, meta) {   // m: { turbidity: {v}, ... } measured; or { q } when simulated
   let q = m.q, grade = q == null ? 0 : q > 0.6 ? 0 : q > 0.3 ? 1 : 2;
@@ -707,7 +1033,7 @@ function wqItem(m, meta) {   // m: { turbidity: {v}, ... } measured; or { q } wh
       parts.push(`${p.label} ${v} ${p.unit}`);
     }
   }
-  return { ...meta, q, value: `${Math.round(q * 100)}/100`, status: ['Good', 'Fair', 'Poor'][grade],
+  return { ...meta, m, q, value: `${Math.round(q * 100)}/100`, status: ['Good', 'Fair', 'Poor'][grade],
     detail: (parts.length ? parts.join(' · ') : 'Simulated index') + '. Index from clarity, oxygen and algae, not a bacteria/swimming rating.' };
 }
 
@@ -715,8 +1041,8 @@ function wqItem(m, meta) {   // m: { turbidity: {v}, ... } measured; or { q } wh
 console.assert(Math.abs(4 * Math.sqrt(waveComponents(6, 5, 270, 30, 0).reduce((t, c) => t + c.a * c.a, 0) / 2) - 1) < 1e-9, 'Hs normalisation');
 console.assert(wqItem({ turbidity: { v: 40 } }, {}).status === 'Poor' && wqItem({ oxygen: { v: 8 } }, {}).status === 'Good', 'WQ grading');
 
-const items = { wq: null, wave: null, temp: null, tide: null };
-const S = { wave: [], sst: [], windF: [], windM: [], temp: [], wq: [], tideM: [], tideP: [] };   // time series behind the slider, each sorted by t
+const items = { wq: null, wave: null, temp: null, tide: null, cur: null };
+const S = { wave: [], sst: [], windF: [], windM: [], temp: [], wq: [], tideM: [], tideP: [], cur: [] };   // time series behind the slider, each sorted by t
 const SRC = {};
 let wind = null, warns = [], checkedAt = null, offsetH = 0;
 const keep = old => old && !old.simulated && ageMin(old.t) < CONFIG.discardAfterHours * 60 ? old : null;
@@ -730,7 +1056,8 @@ const hourly = (h, f) => h.time.map((tt, i) => f(new Date(tt + 'Z'), i)).filter(
 async function refresh() {
   $('status').textContent = 'Checking data sources…';
   const w = [], fail = what => e => { w.push(`${what} unavailable: ${e.message}`); return null; };
-  const [om, wf, wd, tp, wq, wl, tpr] = await Promise.all([
+  const cs = CONFIG.currentStation;
+  const [om, wf, wd, tp, wq, wl, tpr, cu] = await Promise.all([
     getJSON(OM_URL).then(j => { if (!j.current) throw new Error('no current values'); return { ...j.current, t: new Date(j.current.time + 'Z'), km: km(j.latitude, j.longitude), hourly: j.hourly }; }).catch(fail('Open-Meteo Marine')),
     getJSON(WIND_URL).catch(fail('Open-Meteo wind forecast')),
     coops('wind').catch(fail('NOAA wind')),
@@ -738,6 +1065,9 @@ async function refresh() {
     usgs().catch(fail('USGS water quality')),
     coops('water_level', 'range=48&datum=MSL').catch(fail('NOAA tide gauge')),
     coops('predictions', `begin_date=${gmt(hourStart() + (TL.min - 2) * 3600e3)}&range=${TL.max - TL.min + 4}&datum=MSL&interval=h`).catch(fail('NOAA tide predictions')),
+    getJSON(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=${gmt(hourStart() + (TL.min - 2) * 3600e3)}&range=${TL.max - TL.min + 4}&station=${cs.id}&bin=${cs.bin}&product=currents_predictions&vel_type=speed_dir&interval=h&units=metric&time_zone=gmt&format=json&application=marina3d`)
+      .then(j => { const cp = j.current_predictions && j.current_predictions.cp; if (!cp || !cp.length) throw new Error(j.error ? j.error.message : 'no data'); return cp; })
+      .catch(fail('NOAA current predictions')),
   ]);
   // series (a failed source keeps its previous series)
   if (om && om.hourly) {
@@ -752,6 +1082,8 @@ async function refresh() {
   if (wl) S.tideM = wl.all.map(d => ({ t: coopsT(d.t), v: parseFloat(d.v) })).filter(x => isFinite(x.v));
   if (tpr) S.tideP = tpr.all.map(d => ({ t: coopsT(d.t), v: parseFloat(d.v) })).filter(x => isFinite(x.v));
   if (wl) SRC.tide = `NOAA CO-OPS ${wl.st.id} ${wl.st.name} tide gauge`;
+  if (cu) S.cur = cu.map(d => ({ t: coopsT(d.Time), speed: parseFloat(d.Speed) / 100, dir: +d.Direction })).filter(x => isFinite(x.speed) && isFinite(x.dir));   // cm/s → m/s, direction = toward
+  SRC.cur = `NOAA CO-OPS ${cs.id} ${cs.name} current prediction (${km(cs.lat, cs.lon)} km away)`;
   if (tpr) SRC.tideP = `NOAA CO-OPS ${tpr.st.id} ${tpr.st.name} tide prediction (astronomical)`;
   if (om) SRC.om = `Open-Meteo Marine model, grid point ${om.km} km away`;
   if (tp) SRC.temp = `NOAA CO-OPS ${tp.st.id} ${tp.st.name} (${km(tp.st.lat, tp.st.lon)} km away)`;
@@ -775,6 +1107,8 @@ async function refresh() {
   const lastL = wl && S.tideM.at(-1), predNow = nearest(S.tideP, Date.now(), 40);
   items.tide = lastL ? tideItem(lastL.v, rising(Date.now()), { measured: true, t: lastL.t, maxAge: CONFIG.maxAgeMin.coops, source: SRC.tide })
     : predNow ? tideItem(predNow.v, rising(Date.now()), { t: predNow.t, source: SRC.tideP }) : keep(items.tide);
+  const cNow = nearest(S.cur, Date.now(), 40);
+  items.cur = cNow ? curItem(cNow.speed, cNow.dir, { t: cNow.t, source: SRC.cur }) : null;
   items.wq = wq ? wqItem(wq.m, { measured: true, t: wq.t, maxAge: CONFIG.maxAgeMin.usgs, source: SRC.wq }) : keep(items.wq);
   warns = w; checkedAt = new Date();
   drawSpark();
@@ -792,29 +1126,152 @@ function itemsAt(T) {
     wq: q ? wqItem(q.m, { measured: true, recorded: true, t: q.t, source: SRC.wq })
       : future && lastQ ? wqItem(lastQ.m, { t: T, source: `No water-quality forecast exists: assumes the latest USGS reading (${fmt(lastQ.t)}) persists` }) : null,
     wind: (!future && nearest(S.windM, T, 60)) || nearest(S.windF, T, 90),
+    cur: (() => { const c = nearest(S.cur, T, 60); return c && curItem(c.speed, c.dir, { t: c.t, source: SRC.cur }); })(),
     tide: (() => { const m = !future && nearest(S.tideM, T, 30), p = nearest(S.tideP, T, 60);
       return m ? tideItem(m.v, rising(T), { measured: true, recorded: true, t: m.t, source: SRC.tide }) : p && tideItem(p.v, rising(T), { t: p.t, source: SRC.tideP }); })(),
   };
 }
 
-function drawSpark() {   // wave-height sparkline above the slider: solid = past, dashed = forecast
+// ---------------- swim planner: side-effect-free functions over the items and series above (the UI calls them) ----------------
+// at(T[, inputs]) scores one hour; day(dayStartMs) scans its daylight hours; sun(ms) gives sunrise/sunset; vis(wqItem) visibility (m).
+// shortcut: a rule-of-thumb score from bay/offshore values (Open-Meteo grid point, NOAA Emeryville current), not conditions at a
+// particular spot in the coves; upgrade with local observations or a validated swim-safety model if one appears for the bay.
+const SWIM = (() => {
+  const C = CONFIG.swim, rad = Math.PI / 180, RANK = { simulated: 0, estimated: 1, delayed: 2, recorded: 3, live: 4 };
+  const VERDICT = [['Good', '#30d158'], ['Fair', '#ffd60a'], ['Poor', '#ff9f0a'], ['Not advised', '#ff453a']];
+  const lin = (v, good, bad) => clamp((v - bad) / (good - bad), 0, 1) * 100;   // 100 at good, 0 at bad (works either way round)
+  const hm = t => new Date(t).toLocaleTimeString([], { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+  const ymd = t => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(t).filter(p => p.type !== 'literal').map(p => [p.type, +p.value]));
+  function sun(dateMs) {   // NOAA solar calculator equations (±1 min) at the marina, for the Pacific-time calendar day containing dateMs
+    const { year, month, day } = ymd(dateMs), { lat, lon } = CONFIG.marina, day0 = Date.UTC(year, month - 1, day);
+    const jc = ((day0 + (720 - 4 * lon) * 60000) / 864e5 + 2440587.5 - 2451545) / 36525;   // Julian century at approximate solar noon
+    const L = (280.46646 + jc * (36000.76983 + jc * 0.0003032)) % 360, M = 357.52911 + jc * (35999.05029 - 0.0001537 * jc);
+    const e = 0.016708634 - jc * (0.000042037 + 0.0000001267 * jc), om = (125.04 - 1934.136 * jc) * rad;
+    const Cc = Math.sin(M * rad) * (1.914602 - jc * (0.004817 + 0.000014 * jc)) + Math.sin(2 * M * rad) * (0.019993 - 0.000101 * jc) + Math.sin(3 * M * rad) * 0.000289;
+    const lam = (L + Cc - 0.00569 - 0.00478 * Math.sin(om)) * rad;   // apparent longitude
+    const eps = (23 + (26 + (21.448 - jc * (46.815 + jc * (0.00059 - jc * 0.001813))) / 60) / 60 + 0.00256 * Math.cos(om)) * rad;
+    const dec = Math.asin(Math.sin(eps) * Math.sin(lam)), y = Math.tan(eps / 2) ** 2;
+    const eot = 4 / rad * (y * Math.sin(2 * L * rad) - 2 * e * Math.sin(M * rad) + 4 * e * y * Math.sin(M * rad) * Math.cos(2 * L * rad)
+      - 0.5 * y * y * Math.sin(4 * L * rad) - 1.25 * e * e * Math.sin(2 * M * rad));   // equation of time, minutes
+    const ha = Math.acos(clamp(Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(dec)) - Math.tan(lat * rad) * Math.tan(dec), -1, 1)) / rad;
+    const noon = day0 + (720 - 4 * lon - eot) * 60000;   // 90.833°: refraction + solar disc
+    return { rise: noon - ha * 4 * 60000, set: noon + ha * 4 * 60000, noon };
+  }
+  // Underwater (horizontal) visibility from turbidity. shortcut: Secchi ≈ 1.7/Kd (Poole–Atkins), Kd ≈ 0.4 + 0.07·FNU (rough fit for turbid
+  // estuaries; really depends on particle type, algae and dissolved colour), visibility ≈ 1.2 × Secchi; upgrade with a local Kd calibration.
+  function vis(wq) {
+    let fnu = wq && wq.m && wq.m.turbidity ? wq.m.turbidity.v : null;
+    if (fnu == null && wq && wq.q != null) fnu = CONFIG.wq.turbidity.poor * (1 - wq.q);   // index only: invert it as if turbidity set it
+    return fnu == null || !isFinite(fnu) ? C.visDefault : +(1.2 * 1.7 / (0.4 + 0.07 * Math.max(fnu, 0))).toFixed(1);
+  }
+  const inputs = T => Math.abs(T - Date.now()) < 30 * 60e3 && (items.temp || items.wave) ? { ...items, wind } : itemsAt(T);
+  const rateAt = T => { const a = nearest(S.tideP, T - 3600e3, 60), b = nearest(S.tideP, T + 3600e3, 60); return a && b && b.t > a.t ? (b.v - a.v) / ((b.t - a.t) / 1000) : null; };
+  function at(T, given) {   // given: the items apply() shows (optional), else live items near now, else itemsAt(T)
+    const it = given || inputs(T), f = [], kinds = [], add = (s, text, veto = false) => f.push({ s, text, veto });
+    const use = x => { if (x) kinds.push(kindOf(x)); return x; };
+    const tp = use(it.temp), wv = use(it.wave), cu = use(it.cur), wq = use(it.wq), wd = it.wind;
+    if (wd && !/^measured/.test(wd.label || '')) kinds.push('estimated');   // wind has no badge of its own: a model forecast is ESTIMATED
+    const s = sun(T), tw = C.twilightMin * 60e3;
+    if (T < s.rise || T > s.set) add(0, `Dark (sunrise ${hm(s.rise)}, sunset ${hm(s.set)}): boats cannot see swimmers`, true);
+    else if (T < s.rise + tw || T > s.set - tw) add(60, `Low light near ${T < s.rise + tw ? 'sunrise' : 'sunset'}: wear a bright cap and tow float`);
+    if (tp) add(lin(tp.c, C.tempGood, C.tempMin), `Water ${tp.c.toFixed(1)} °C` + (tp.c < C.tempMin ? ': too cold, cold-shock and hypothermia risk' : tp.c < C.tempCold ? ': cold, keep swims short' : ''), tp.c < C.tempMin);
+    else add(40, 'No water temperature for this hour');
+    if (wv) add(lin(wv.hs, C.hsGood, C.hsMax), `Waves ${wv.hs.toFixed(2)} m offshore (${wv.status.toLowerCase()}); calmer inside the breakwater`, wv.hs >= C.hsMax);
+    else add(40, 'No wave data for this hour');
+    if (cu) add(lin(cu.speed, C.curGood, C.curMax), `Bay current ${(cu.speed * 100).toFixed(0)} cm/s (a recreational swimmer manages ~${(C.swimmerMs * 100).toFixed(0)} cm/s)`, cu.speed >= C.curMax);
+    if (wd) add(lin(wd.speed, C.windGood, C.windMax), `Wind ${wd.speed.toFixed(1)} m/s from ${compass(wd.from)}`, wd.speed >= C.windMax);
+    if (wq) add(wq.q * 100, `Water-quality index ${Math.round(wq.q * 100)}/100 (clarity, oxygen, algae; not a bacteria test)`);
+    const sc = f.map(x => x.s), base = 0.5 * Math.min(...sc) + 0.5 * sc.reduce((a, b) => a + b, 0) / sc.length;   // weakest factor counts double
+    const rate = rateAt(T), slack = rate != null && Math.abs(rate) * 3600 < C.slackMh, veto = f.some(x => x.veto);
+    const score = Math.round(veto ? Math.min(base, 15) : clamp(base + (slack ? C.slackBonus : 0), 0, 100));
+    const v = veto ? 3 : score >= C.good ? 0 : score >= C.fair ? 1 : 2, reasons = f.sort((a, b) => a.s - b.s).map(x => x.text);
+    if (rate != null) reasons.push(slack ? 'Near slack tide: weakest tidal flow' : `Tide ${rate > 0 ? 'rising' : 'falling'} ${Math.abs(rate * 360000).toFixed(0)} cm/h: water ${rate > 0 ? 'flows into' : 'drains out of'} the coves`);
+    const c = tp && tp.c, wetsuit = c == null ? 'Water temperature unknown: bring a wetsuit' : c < C.tempMin ? 'Too cold for most swimmers, even in a wetsuit'
+      : c < 13 ? 'Full 4/3 mm wetsuit, hood and booties' : c < 16 ? 'Full 3/2–4/3 mm wetsuit' : c < 19 ? '3/2 mm wetsuit or swimskin' : c < 22 ? 'Shorty or swimskin optional' : 'Swimsuit';
+    const kind = kinds.length ? kinds.reduce((a, b) => RANK[b] < RANK[a] ? b : a) : 'simulated';
+    return { t: T, score, verdict: VERDICT[v][0], color: VERDICT[v][1], reasons, wetsuit, kind };
+  }
+  function day(dayStartMs) {   // hourly scan of the daylight hours of the Pacific-time day containing dayStartMs + 12 h
+    const s = sun(dayStartMs + 12 * 3600e3), hrs = [];
+    for (let t = Math.ceil(s.rise / 3600e3) * 3600e3; t <= s.set; t += 3600e3) { const it = inputs(t); if (it.temp || it.wave) hrs.push({ t, it, r: at(t, it) }); }
+    if (!hrs.length) return { start: dayStartMs, tempC: null, maxHs: null, maxCur: null, best: null, verdict: 'No data', color: '#8e8e93', kind: 'simulated', sun: s };
+    const vals = g => hrs.map(h => g(h.it)).filter(v => v != null), temps = vals(i => i.temp && i.temp.c), hs = vals(i => i.wave && i.wave.hs), cs = vals(i => i.cur && i.cur.speed);
+    const b = hrs.reduce((a, h) => h.r.score > a.r.score ? h : a), ok = h => h && h.r.verdict === b.r.verdict && h.r.score >= b.r.score - C.windowTol;
+    let i0 = hrs.indexOf(b), i1 = i0;   // best window: neighbouring hours with the same verdict and nearly the best score
+    while (ok(hrs[i0 - 1]) && hrs[i0].t - hrs[i0 - 1].t === 3600e3) i0--;
+    while (ok(hrs[i1 + 1]) && hrs[i1 + 1].t - hrs[i1].t === 3600e3) i1++;
+    return { start: dayStartMs, tempC: temps.length ? temps.reduce((a, v) => a + v, 0) / temps.length : null, maxHs: hs.length ? Math.max(...hs) : null,
+      maxCur: cs.length ? Math.max(...cs) : null, best: b.r.verdict === 'Not advised' ? null : { from: hrs[i0].t, to: Math.min(hrs[i1].t + 3600e3, s.set), score: b.r.score },
+      verdict: b.r.verdict, color: b.r.color, kind: b.r.kind, sun: s };
+  }
+  const disclaimer = 'Not safety advice. This planner combines measured, modelled and forecast data that can be wrong, late or miss local hazards, and conditions change fast. ' +
+    'Check local rules first: harbour basins, fairways and boat channels (including inside Berkeley Marina) are often closed to swimming. ' +
+    'The water-quality index reflects clarity, oxygen and algae; it is not a bacteria test. For bacteria results and beach advisories see California BeachWatch (https://beachwatch.waterboards.ca.gov). ' +
+    'Never swim alone, stay visible to boats, and know your limits in cold water.';
+  return { at, day, sun, vis, disclaimer };
+})();
+{ // self-checks (see console): sunrise/sunset on the solstice (PDT = UTC−7, ±3 min) and an obviously bad case
+  const s = SWIM.sun(Date.UTC(2026, 5, 21, 19)), near = (t, h, m) => Math.abs(t - Date.UTC(2026, 5, 21, h, m)) < 3 * 60000;
+  console.assert(near(s.rise, 12, 48) && near(s.set, 27, 34), 'SWIM.sun solstice', new Date(s.rise).toISOString(), new Date(s.set).toISOString());
+  const cold = SWIM.at(Date.UTC(2026, 5, 21, 19), { temp: tempItem(8, { simulated: true }), wave: waveItem(0.1, 270, 3, { simulated: true }) });
+  console.assert(cold.verdict === 'Not advised' && cold.kind === 'simulated', 'SWIM verdict for 8 °C water', cold);
+  console.assert(SWIM.vis(null) === CONFIG.swim.visDefault && SWIM.vis({ m: { turbidity: { v: 10 } } }) > 1.5 && SWIM.vis({ m: { turbidity: { v: 10 } } }) < 2.2, 'SWIM.vis');
+}
+
+// ---------------- UI rendering (bubbles) ----------------
+const hasSwim = () => typeof SWIM !== 'undefined';
+const swim = f => { try { return hasSwim() ? f() : null; } catch (e) { console.warn('SWIM', e.message); return null; } };
+const badge = k => `<span class="badge ${k}">${k.toUpperCase()}</span>`;
+const validity = it => it.simulated ? 'Simulated value, not a measurement' : `${it.measured ? 'Observed' : it.t > Date.now() ? 'Forecast for' : 'Valid for'} ${fmt(it.t)} (${ago(it.t)})`;
+const hm = t => new Date(t).toLocaleTimeString([], { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+const linkify = s => esc(s).replace(/https?:\/\/[^\s)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\//, '')}</a>`);
+const laMidnight = t => {   // start of the Pacific-time day containing t. shortcut: exact except on DST-change days (±1 h); fine for day chips
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+    .formatToParts(t).map(x => [x.type, +x.value]));
+  return t - ((p.hour * 60 + p.minute) * 60 + p.second) * 1000 - t % 1000;
+};
+let DAYS = [];   // day chips, -2 … +3 days; rebuilt with the sparkline after each refresh
+
+function drawSpark() {   // swim-score sparkline above the slider (wave height if the planner is missing): solid = past, dashed = forecast, shaded = best windows
   const h0 = hourStart(), X = h => (h - TL.min) / (TL.max - TL.min) * 100;
-  const pts = S.wave.map(w => [(w.t - h0) / 3600e3, w.hs]).filter(([h]) => h >= TL.min && h <= TL.max);
-  const max = Math.max(0.2, ...pts.map(p => p[1])) * 1.15, Y = v => 24 - v / max * 22;
+  let pts = [];
+  if (hasSwim()) for (let h = TL.min; h <= TL.max; h++) { const r = swim(() => SWIM.at(h0 + h * 3600e3)); if (r) pts.push([h, r.score, r.color]); }
+  const score = pts.length > 1;
+  if (!score) pts = S.wave.map(w => [(w.t - h0) / 3600e3, w.hs, '#0a84ff']).filter(([h]) => h >= TL.min && h <= TL.max);
+  const max = score ? 100 : Math.max(0.2, ...pts.map(p => p[1])) * 1.15, Y = v => 24 - v / max * 22;
   const line = a => a.map(([h, v], i) => `${i ? 'L' : 'M'}${X(h).toFixed(2)},${Y(v).toFixed(2)}`).join('');
   $('tlPast').setAttribute('d', line(pts.filter(p => p[0] <= 0)));
   $('tlFut').setAttribute('d', line(pts.filter(p => p[0] >= 0)));
   $('tlArea').setAttribute('d', pts.length > 1 ? line(pts) + `L${X(pts.at(-1)[0])},24L${X(pts[0][0])},24Z` : '');
-  $('tlCap').textContent = pts.length ? `Wave height · peak ${(max / 1.15).toFixed(2)} m` : 'Wave height · no model data';
+  $('tlS').innerHTML = (pts.length ? pts : [[0, 0, '#0a84ff']]).map(([h, , c]) => `<stop offset="${(X(h) / 100).toFixed(4)}" stop-color="${c}"/>`).join('');
+  const d0 = laMidnight(Date.now());
+  DAYS = [-2, -1, 0, 1, 2, 3].map(i => { const start = laMidnight(d0 + i * 864e5 + 12 * 3600e3); return { i, start, r: swim(() => SWIM.day(start)) }; });
+  $('tlBest').innerHTML = DAYS.filter(d => d.r && d.r.best).map(({ r: { best: b } }) => { const a = clamp(X((b.from - h0) / 3600e3), 0, 100), z = clamp(X((b.to - h0) / 3600e3), 0, 100);
+    return z > a ? `<rect x="${a.toFixed(2)}" y="0" width="${(z - a).toFixed(2)}" height="24" rx=".6"/>` : ''; }).join('');
+  $('tlCap').textContent = score ? 'Swim score 0–100 · shaded = best window each day' : pts.length ? `Wave height · peak ${(max / 1.15).toFixed(2)} m` : 'Wave height · no model data';
+  const lo = h0 + TL.min * 3600e3, hi = h0 + TL.max * 3600e3;   // what the slider can reach
+  $('days').innerHTML = DAYS.map(({ i, start, r }) => {
+    const name = i === 0 ? 'Today' : new Date(start + 12 * 3600e3).toLocaleDateString([], { timeZone: 'America/Los_Angeles', weekday: 'short' });
+    const s = r && r.sun || { rise: start + 7 * 3600e3, set: start + 17 * 3600e3 }, b = r && r.best, off = s.set <= lo || s.rise >= hi;
+    let go = start + 12 * 3600e3;   // jump to the day's best window (its reachable part), else noon, else the nearest reachable daylight hour
+    if (b && b.to > lo && b.from < hi) go = clamp(b.from, lo, hi); else if (go < lo || go > hi) go = clamp(go, Math.max(lo, s.rise), Math.min(hi, s.set));
+    const t = r && r.tempC != null ? `${r.tempC.toFixed(0)}°` : '–', w = r && r.maxHs != null ? `${r.maxHs.toFixed(1)} m` : '–';
+    const lab = `${name}: ${r ? r.verdict : 'no planner'}, water ${r && r.tempC != null ? r.tempC.toFixed(1) + ' °C' : 'unknown'}, waves up to ${w}` +
+      (b ? `, best ${hm(b.from)}–${hm(b.to)}` : ', no good window') + (r ? ` (${r.kind})` : '') + (off ? '. Daylight hours are outside the slider’s 48 h history.' : '');
+    return `<button class="day" data-t="${go}" data-s="${start}" title="${esc(lab)}" aria-label="${esc(lab)}"${off ? ' disabled' : ''}><span class="dn">${esc(name)}</span>` +
+      `<span class="dt"><i class="dot" style="background:${r ? r.color : '#8e8e93'}"></i>${t}</span><span class="dw">${w}</span></button>`;
+  }).join('');
 }
 
-function card(el, title, it, extra = '') {
-  const kind = kindOf(it);
-  el.innerHTML = `<div class="hd"><b>${esc(title)}</b><span class="badge ${kind}">${kind.toUpperCase()}</span></div>
-    <div class="val">${extra}${esc(it.value)}<small>${esc(it.status)}</small></div>
-    ${it.detail ? `<div>${esc(it.detail)}</div>` : ''}
-    <div class="mut">Source: ${esc(it.source)}</div>
-    <div class="mut">${it.simulated ? 'Simulated value, not a measurement' : `${it.measured ? 'Observed' : it.t > Date.now() ? 'Forecast for' : 'Valid for'} ${esc(fmt(it.t))} (${esc(ago(it.t))})`}</div>`;
+// One details tile: value with units, status, badge, age; tapping reveals detail, source and time. it == null → "No data" + note (never a fake value).
+function card(el, title, it, extra = '', note = '') {
+  if (!it) { el.innerHTML = `<div class="t-hd"><span>${esc(title)}</span></div><div class="t-val">–</div><div class="t-st">No data</div><div class="t-age">${esc(note || 'source unavailable')}</div>`; return; }
+  const kind = it.kind || kindOf(it);
+  el.innerHTML = `<div class="t-hd"><span>${esc(title)}</span>${badge(kind)}</div>
+    <div class="t-val">${extra}${esc(it.value)}</div><div class="t-st">${esc(it.status)}</div><div class="t-age">${it.simulated ? 'simulated' : esc(ago(it.t))}</div>
+    <div class="t-src">${it.detail ? `<div>${esc(it.detail)}</div>` : ''}${note ? `<div class="mut">${esc(note)}</div>` : ''}
+      <div class="mut">Source: ${esc(it.source)}</div><div class="mut">${esc(validity(it))}</div></div>`;
 }
 
 function apply() {
@@ -828,25 +1285,58 @@ function apply() {
   const wq = at.wq || wqItem({ q: d.quality }, sim('Water quality'));
   const wnd = at.wind || null;
   const tide = at.tide || tideItem(0, null, sim('Tide'));
+  const cur = at.cur || curItem(0, 0, sim('Current'));
+  const T0 = T || Date.now(), pA = nearest(S.tideP, T0 - 3600e3, 60), pB = nearest(S.tideP, T0 + 3600e3, 60);
+  const rate = !demo && pA && pB ? (pB.v - pA.v) / ((pB.t - pA.t) / 1000) : 0;   // tide rise rate, m/s (drives cove filling)
   for (const [name, it] of [['Water quality', wq], ['Wave height', wave], ['Water temperature', temp], ['Tide', tide]])
     if (kindOf(it) === 'delayed') notes.push(`${name}: data delayed, last observation ${ago(it.t)}.`);
   const U10 = wnd ? wnd.speed : null;
-  card($('c-wq'), 'Water quality', wq);
-  card($('c-wave'), 'Wave height', wave);
-  if (U10 != null) $('c-wave').insertAdjacentHTML('beforeend', `<div class="mut">Wind ${U10.toFixed(1)} m/s from ${compass(wnd.from)} (${esc(wnd.label)}, ${esc(ago(wnd.t))}).</div>`);
   const Ts = SIM ? Math.max(wave.period, SIM.tMin) : wave.period;
-  $('c-wave').insertAdjacentHTML('beforeend', `<div class="mut">${MODEL ? `Coves and marina: wave model over NOAA seabed survey, run at ${Ts.toFixed(1)} s period${Ts > wave.period + 0.05 ? ` (shortest the ${Q.simDx} m grid resolves; actual ${wave.period.toFixed(1)} s)` : ''}.`
-    : 'Wave model off (this GPU cannot render to float textures): sheltered water is approximated.'} Values above are offshore.</div>`);
-  card($('c-tide'), 'Tide', tide);
-  card($('c-temp'), 'Water temperature', temp, `<i class="sw" style="background:#${tempColor(temp.c).getHexString()}"></i>`);
-  const b = $('banner');
-  b.hidden = !demo && !notes.length;
-  b.className = demo ? 'demo' : 'warn';
-  b.innerHTML = demo ? 'DEMO MODE: every value shown is SIMULATED, not real conditions.'
-    : `Some data is not live:<ul>${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+  const when = new Date(T0).toLocaleString([], { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric' });
+  // details tiles: wind, visibility and daylight become items too, so they carry the same badge / source / time
+  const windIt = wnd && (() => { const m = /^measured/.test(wnd.label || ''); return { measured: m, recorded: m && !!T, t: wnd.t, maxAge: CONFIG.maxAgeMin.coops,
+    value: `${wnd.speed.toFixed(1)} m/s`, status: `from ${compass(wnd.from)} (${Math.round(wnd.from)}°)`, detail: `${(wnd.speed * 1.944).toFixed(0)} kn at 10 m above the water.`,
+    source: m ? `${wnd.label.replace(/^measured, /, '')} wind sensor` : `${wnd.label} (${wnd.t > Date.now() ? 'forecast' : 'hindcast'})` }; })();
+  const vM = swim(() => SWIM.vis(wq));
+  const visIt = vM != null && { simulated: wq.simulated, t: wq.t, value: `${vM.toFixed(1)} m`, status: vM < 1 ? 'Murky' : vM < 2.5 ? 'Limited' : 'Fairly clear',
+    detail: 'Horizontal underwater visibility from turbidity (Secchi-depth rule of thumb; see README). Not a measurement.', source: `Derived from water quality: ${wq.source}` };
+  const sun = swim(() => SWIM.sun(T0)), up = sun && T0 >= sun.rise && T0 <= sun.set;
+  const sunIt = sun && { t: T0, value: up ? hm(sun.set) : T0 < sun.rise ? 'Before dawn' : 'After dusk', status: up ? `Sunset · rose ${hm(sun.rise)}` : `Rise ${hm(sun.rise)} · set ${hm(sun.set)}`,
+    detail: `${((sun.set - sun.rise) / 3600e3).toFixed(1)} h of daylight. Do not swim in the dark: boats cannot see you.`, source: 'Computed: NOAA solar-position equations for the marina (±1 min)' };
+  card($('t-temp'), 'Water temp', temp, `<i class="sw" style="background:#${tempColor(temp.c).getHexString()}"></i>`);
+  card($('t-wave'), 'Waves', wave, '', (MODEL ? `Coves and marina: wave model over the NOAA seabed survey, run at ${Ts.toFixed(1)} s${Ts > wave.period + 0.05 ? ` (shortest the ${Q.simDx} m grid resolves; actual ${wave.period.toFixed(1)} s)` : ''}.`
+    : 'Wave model off (this GPU cannot render to float textures): sheltered water is approximated.') + ' The value shown is offshore.');
+  card($('t-cur'), 'Current', cur, '', rate ? `Tide ${rate > 0 ? 'rising' : 'falling'} ${Math.abs(rate * 360000).toFixed(0)} cm/h: water ${rate > 0 ? 'flows into' : 'drains out of'} the coves.` : 'Tide rate unknown: cove filling not modelled.');
+  card($('t-tide'), 'Tide', tide);
+  card($('t-wq'), 'Water quality', wq);
+  card($('t-wind'), 'Wind', windIt, '', windIt ? '' : demo ? 'not simulated in demo mode' : 'no wind source for this hour');
+  card($('t-vis'), 'Visibility', visIt);
+  card($('t-sun'), 'Daylight', sunIt);
+  // hero: place, time, big water temperature, swim verdict (SWIM.at over the same items shown here), one-line summary, warnings
+  const sw = swim(() => SWIM.at(T0, { temp, wave, cur, wq, wind: wnd }));
+  const long = new Date(T0).toLocaleString([], { timeZone: 'America/Los_Angeles', weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', ...(T ? {} : { minute: '2-digit' }) });
+  $('heroWhen').textContent = demo ? 'Demo mode · simulated conditions' : T ? `${long} · ${T < Date.now() ? 'history' : 'forecast'}` : `Now · ${long}`;
+  $('heroNum').innerHTML = `${temp.c.toFixed(1)}<small>°C</small>`;
+  $('heroSt').innerHTML = `${badge(kindOf(temp))} water · ${esc(temp.status)}`;
+  $('verdict').innerHTML = sw ? `<span class="vp" style="background:${sw.color}">${esc(sw.verdict)} · ${sw.score}</span><div class="h-st">${badge(sw.kind)} swim verdict · not safety advice</div>`
+    : '<span class="vp">No swim verdict</span>';
+  $('heroSrc').innerHTML = `<div><b>Water temperature</b> ${esc(temp.value)}: ${esc(temp.source)}. ${esc(validity(temp))}.</div>` + (sw
+    ? `<div style="margin-top:6px"><b>Why “${esc(sw.verdict)}”</b> (score ${sw.score}/100, ${sw.kind.toUpperCase()}: built on the weakest input)<ul>${sw.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` +
+      `<b>Wetsuit:</b> ${esc(sw.wetsuit)}</div><div class="mut" style="margin-top:6px">${linkify(SWIM.disclaimer)}</div>` : '<div>Swim planner unavailable.</div>');
+  $('heroSum').textContent = `Waves ${wave.value} · current ${cur.value}${cur.speed >= 0.015 ? ' to ' + compass(cur.dir) : ''} · tide ${tide.value}${tide.status === 'Rising' || tide.status === 'Falling' ? ' ' + tide.status.toLowerCase() : ''}` +
+    (U10 != null ? ` · wind ${U10.toFixed(1)} m/s ${compass(wnd.from)}` : '');
+  $('warn').hidden = !demo && !notes.length;
+  $('warn').classList.toggle('demo', demo);
+  $('warnSum').textContent = demo ? 'DEMO MODE: every value is SIMULATED' : `⚠ ${notes.length} data note${notes.length === 1 ? '' : 's'}: some values are not live`;
+  $('warnList').innerHTML = (demo ? ['Live data paused: values come from the demo sliders under Layers. They are not real conditions.'] : notes).map(n => `<li>${esc(n)}</li>`).join('');
   $('status').textContent = demo ? 'Demo mode: live data paused.' : checkedAt ? `Checked ${fmt(checkedAt)}, refreshes every ${CONFIG.refreshMinutes} min.` : 'Loading…';
+  // minimised pills: icon + one key value (+ badge); full details are one tap away
+  $('heroPill').innerHTML = `${T ? esc(when) + ' · ' : ''}${esc(temp.value)} ${badge(kindOf(temp))}${sw ? ` <i class="dot" style="background:${sw.color}"></i>${esc(sw.verdict)}` : ''}`;
+  $('detPill').innerHTML = `Waves ${esc(wave.value)} · ${esc(cur.value)} ${badge(kindOf(wave))}`;
+  $('lyPill').innerHTML = demo ? `Layers ${badge('simulated')}` : 'Layers';
+  $('tlPill').textContent = demo ? 'Demo · time paused' : T ? `${when} · ${offsetH < 0 ? 'history' : 'forecast'}` : 'Now · live';
+  for (const c of $('days').children) c.classList.toggle('on', T0 >= +c.dataset.s && T0 < +c.dataset.s + 864e5);
   // time scrubber readout
-  const when = new Date(T || Date.now()).toLocaleString([], { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric' });
   $('tlWhen').textContent = T ? when : 'Now';
   $('tlSub').textContent = demo ? 'Paused in demo mode' : !T ? 'Live conditions' : offsetH < 0 ? `History · ${-offsetH} h ago` : `Forecast · in ${offsetH} h`;
   $('tlVals').innerHTML = `${esc(wave.value)} waves · tide ${esc(tide.value)}<br>${esc(temp.value)} · WQ ${Math.round(wq.q * 100)}`;
@@ -863,6 +1353,10 @@ function apply() {
   target.scum = (1 - wq.q) * 0.5;
   target.opacity = 0.6 + 0.36 * (1 - wq.q);
   target.temp.copy(tempColor(temp.c)); target.murk = 1 - wq.q; target.tide = tide.h;
+  target.vis = typeof SWIM !== 'undefined' && SWIM.vis ? SWIM.vis(wq) : null;   // underwater visibility (m) for the 3D fog (Agent B hook)
+  const cr = cur.dir * Math.PI / 180;
+  U.uCurAmb.value.set(cur.speed * Math.sin(cr), cur.speed * Math.cos(cr));   // (east, north)
+  if (FLOW) FLOW.set(U.uCurAmb.value.x, U.uCurAmb.value.y, rate);
   const om = 2 * Math.PI / Ts, om0 = 2 * Math.PI / wave.period;
   target.speedOut = wave.hs / (2 * Math.SQRT2) * om0 / Math.tanh(kOf(om0, CONFIG.bayDepthM) * CONFIG.bayDepthM);   // orbital speed a·ω/tanh(kh)
   U.uOmega.value = om;
@@ -882,6 +1376,30 @@ sliders.forEach(s => { s.value = CONFIG.demo[s.dataset.k]; showSlider(s); s.onin
 $('demo').onchange = () => { $('demoCtl').hidden = !$('demo').checked; apply(); };
 $('tl').oninput = e => { offsetH = +e.target.value; apply(); };
 $('tlNow').onclick = () => { offsetH = 0; $('tl').value = 0; apply(); };
+$('days').onclick = e => { const c = e.target.closest('.day'); if (!c) return;
+  offsetH = clamp(Math.round((+c.dataset.t - hourStart()) / 3600e3), TL.min, TL.max); $('tl').value = offsetH; apply(); };
+// tap-to-reveal (.tap → .open shows its .t-src); links and controls inside keep their own behaviour
+const tapToggle = e => { const t = e.target.closest('.tap'); if (!t || e.target.closest('a, input, select, summary, button:not(.tap)')) return;
+  if (e.type === 'keydown') { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); }
+  t.classList.toggle('open'); t.setAttribute('aria-expanded', t.classList.contains('open')); };
+addEventListener('click', tapToggle); addEventListener('keydown', tapToggle);
+// bubbles: minimise to a pill / maximise; remembered per layout (phone vs desktop). data-b="phone" starts minimised on phones.
+{ const phone = matchMedia('(max-width: 760px)').matches, KEY = 'marinaBubbles' + (phone ? 'M' : 'D'), root = document.documentElement.style;
+  let st = {}; try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+  const strip = () => root.setProperty('--sb', `${Math.max(0, innerHeight - $('timeline').getBoundingClientRect().top) + 8}px`);   // room taken by the bottom strip
+  const setMin = (b, m, save) => {
+    b.classList.toggle('min', m); b.querySelector('.b-pill').setAttribute('aria-expanded', !m);
+    if (!m && phone && (b.id === 'details' || b.id === 'layers')) setMin($(b.id === 'details' ? 'layers' : 'details'), true, save);   // phone: one sheet open at a time
+    if (save) { st[b.id] = m; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} }
+    strip();
+  };
+  for (const b of document.querySelectorAll('.bubble[data-b]')) {
+    setMin(b, st[b.id] ?? (phone && b.dataset.b === 'phone'), false);
+    b.querySelector('.b-min').onclick = () => { setMin(b, true, true); b.querySelector('.b-pill').focus(); };
+    b.querySelector('.b-pill').onclick = () => { setMin(b, false, true); b.querySelector('.b-min').focus(); };
+  }
+  new ResizeObserver(strip).observe($('timeline')); addEventListener('resize', strip);
+}
 apply();
 refresh();
 setInterval(refresh, CONFIG.refreshMinutes * 60000);
@@ -889,16 +1407,103 @@ addEventListener('online', refresh);
 
 // ---------------- camera views ----------------
 const HOME = { target: new THREE.Vector3(150, 0, 80), pos: new THREE.Vector3(-1250, 1050, 1500) };
+const cellOf = (e, n) => { if (!SIM) return -1; const i = Math.floor((e - SIM.x0) / SIM.sdx), j = Math.floor((n - SIM.y0) / SIM.sdx);   // wave-model cell or −1
+  return i < 0 || j < 0 || i >= SIM.NX || j >= SIM.NY ? -1 : j * SIM.NX + i; };
+const bedAt = (e, n) => { const c = cellOf(e, n); return c < 0 ? -3.5 : SIM.bed[c]; };   // seabed elevation vs MSL (m); 20 = land/breakwater
+const currentAt = (e, n) => { const i = FLOW ? FLOW.at(e, n) : -1;   // (east, north) m/s: computed field in the coves, NOAA bay current elsewhere
+  return i < 0 ? { x: U.uCurAmb.value.x, y: U.uCurAmb.value.y, model: false } : { x: FLOW.u[i * 2], y: FLOW.u[i * 2 + 1], model: true }; };
+const UW = { on: false, spot: null };
+function underwaterSpot() {   // open water 1.8–3 m deep (MSL) nearest the outer harbour, so the seabed shows through the haze
+  if (UW.spot || !SIM) return UW.spot || { e: -110, n: 60 };
+  const P0 = { e: -110, n: 60 }, R = Math.round(250 / SIM.sdx), c0 = cellOf(P0.e, P0.n);
+  let best = Infinity, bi = 0, bj = 0;
+  if (c0 >= 0) for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+    const i = c0 % SIM.NX + di, j = Math.floor(c0 / SIM.NX) + dj, r = di * di + dj * dj; if (r >= best || i < 3 || j < 3 || i >= SIM.NX - 3 || j >= SIM.NY - 3) continue;
+    let lo = Infinity, hi = -Infinity; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const d = -SIM.bed[(j + b) * SIM.NX + i + a]; lo = Math.min(lo, d); hi = Math.max(hi, d); }
+    if (lo >= 1.8 && hi <= 3) { best = r; bi = i; bj = j; }   // no walls or dock piles within ~12 m
+  }
+  return UW.spot = best < Infinity ? { e: SIM.x0 + (bi + 0.5) * SIM.sdx, n: SIM.y0 + (bj + 0.5) * SIM.sdx } : P0;
+}
 function view(kind) {
-  const t = kind === 'reset' ? HOME.target.clone() : controls.target.clone(), dist = Math.min(camera.position.distanceTo(controls.target), 3500);
+  const wasUW = UW.on; UW.on = kind === 'underwater';
+  Object.assign(controls, UW.on ? LIM_UW : LIM_AIR);
+  if (UW.on) {   // ~1.5 m below the surface, looking horizontally towards the marina
+    const s = underwaterSpot(), y = U.uTide.value - 1.5, dir = new THREE.Vector3(HOME.target.x - s.e, 0, HOME.target.z + s.n).normalize();
+    camera.position.set(s.e, Math.max(y, bedAt(s.e, s.n) + 0.4), -s.n);
+    controls.target.copy(camera.position).addScaledVector(dir, 6); controls.target.y -= 2.5; controls.update(); return;   // ~23° down: seabed in view below the bottom UI
+  }
+  const t = kind === 'reset' || wasUW ? HOME.target.clone() : controls.target.clone(), dist = Math.min(camera.position.distanceTo(controls.target), 3500);
+  t.y = 0;
   if (kind === 'top') camera.position.set(t.x, Math.max(dist, 800), t.z + 0.01);          // north up
-  else if (kind === 'angled') camera.position.set(t.x, dist * 0.6, t.z + dist * 0.8);    // ~37° above the horizon, looking north
+  else if (kind === 'angled') camera.position.set(t.x, Math.max(dist, 600) * 0.6, t.z + Math.max(dist, 600) * 0.8);    // ~37° above the horizon, looking north
   else camera.position.copy(HOME.pos);
   controls.target.copy(t); controls.update();
+}
+
+// ---------------- probe: tap the water for local depth, current and model waves ----------------
+const LAT0 = GEO.origin ? GEO.origin[0] : 37.866, LON0 = GEO.origin ? GEO.origin[1] : -122.318;
+const probeEl = () => $('probe');
+const marker = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff3b30', depthTest: false, transparent: true, fog: false }));
+marker.renderOrder = 9; marker.visible = false; scene.add(marker);
+function isLand(e, n) {
+  const c = cellOf(e, n); if (c >= 0) return SIM.bed[c] >= 10;
+  if (e > GEO.wide[2]) return true;   // east of the baked box is drawn as land
+  const p = new THREE.Vector2(e, n);
+  return GEO.land.some(a => { const o = vecs(a); return pipV(p, o) && !waterHoles.some(h => pipV(h[0], o) && pipV(p, h)); });
+}
+function modelWaveAt(c) {   // one texel of the wave-model state: η, ∂η/∂t → amplitude A = |(η, v/ω)|, H ≈ 2√2·A (same energy as Hs)
+  if (!MODEL || c < 0) return null;
+  const rt = MODEL.gpu.getCurrentRenderTarget(MODEL.v), half = rt.texture.type === THREE.HalfFloatType, b = half ? new Uint16Array(4) : new Float32Array(4);
+  renderer.readRenderTargetPixels(rt, c % SIM.NX, Math.floor(c / SIM.NX), 1, 1, b);
+  const v = half ? Array.from(b, THREE.DataUtils.fromHalfFloat) : b;
+  return isFinite(v[0]) ? 2 * Math.SQRT2 * Math.hypot(v[0], v[1] / MODEL.u.uOmega.value) : null;
+}
+function shoreDist(c) {   // distance to the nearest land or dry cell (m), searched up to 300 m; null if none
+  if (c < 0) return null;
+  const i0 = c % SIM.NX, j0 = Math.floor(c / SIM.NX), R = Math.round(300 / SIM.sdx), tide = U.uTide.value; let best = Infinity;
+  for (let j = Math.max(0, j0 - R); j <= Math.min(SIM.NY - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(SIM.NX - 1, i0 + R); i++)
+    if (tide - SIM.bed[j * SIM.NX + i] < 0.05) best = Math.min(best, Math.hypot(i - i0, j - j0));
+  return best === Infinity ? null : best * SIM.sdx;
+}
+function probe(p) {   // p: world point on the water surface → fills #probe; returns false on land
+  const e = p.x, n = -p.z, el = probeEl();
+  if (!el) return false;
+  if (isLand(e, n)) { el.hidden = true; marker.visible = false; return false; }
+  const c = cellOf(e, n), bed = bedAt(e, n), tide = U.uTide.value, inSurvey = c >= 0, h = tide - bed;
+  const lat = LAT0 + n / 110574, lon = LON0 + e / (111320 * Math.cos(LAT0 * Math.PI / 180));
+  const cur = currentAt(e, n), sp = Math.hypot(cur.x, cur.y), dir = (Math.atan2(cur.x, cur.y) * 180 / Math.PI + 360) % 360;
+  const H = inSurvey ? modelWaveAt(c) : null, sd = shoreDist(c);
+  const B = k => `<span class="badge ${k === 'MODEL' ? 'estimated model' : 'estimated'}">${k}</span>`;
+  const row = (label, value, badge = '') => `<div class="pr-row"><span>${esc(label)}</span><b>${value} ${badge}</b></div>`;
+  el.innerHTML = `<div class="pr-hd"><b>This spot</b><button class="pr-x" type="button" aria-label="Close probe">✕</button></div>` +
+    row('Position', `${lat.toFixed(5)}° N, ${Math.abs(lon).toFixed(5)}° W`) +
+    row('', `${Math.round(e)} m E, ${Math.round(n)} m N of ${LAT0}°, ${LON0}°`) +
+    row('Depth at mean sea level', inSurvey ? `${Math.max(-bed, 0).toFixed(1)} m` : '~3.5 m (assumed)', B('ESTIMATED')) +
+    row('Depth now (tide ' + (tide < 0 ? '−' : '+') + Math.abs(tide).toFixed(2) + ' m)', h < 0.05 ? 'dry at this tide' : `${h.toFixed(1)} m`, B('ESTIMATED')) +
+    row('Current', sp < 0.005 ? 'slack (<1 cm/s)' : `${(sp * 100).toFixed(0)} cm/s toward ${compass(dir)} (${Math.round(dir)}°)`, B(cur.model ? 'MODEL' : 'ESTIMATED')) +
+    row('Wave height', H != null ? `${H.toFixed(2)} m` : `${U.uHs.value.toFixed(2)} m offshore`, B(H != null ? 'MODEL' : 'ESTIMATED')) +
+    (sd != null ? row('Nearest shore or dry flat', `~${Math.round(sd)} m`, B('ESTIMATED')) : '') +
+    `<div class="mut">At the time on the slider. Depth: NOAA BlueTopo survey${inSurvey ? '' : ' (outside it: assumed)'} + NOAA tide. Current: ${cur.model ? 'cove-flow model' : 'NOAA SFB1218 prediction'}. Wave: ${H != null ? 'wave-model snapshot here' : 'offshore value'}. Not safety advice.</div>`;
+  el.querySelector('.pr-x').onclick = () => { el.hidden = true; marker.visible = false; };
+  el.hidden = false; marker.position.set(e, tide + 0.5, -n); marker.visible = true;
+  return true;
+}
+{   // tap/click (not drag) on the 3D view
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = null;
+  renderer.domElement.addEventListener('pointerdown', ev => { down = ev.isPrimary ? { x: ev.clientX, y: ev.clientY, t: performance.now() } : null; });
+  renderer.domElement.addEventListener('pointerup', ev => {
+    if (!down || !ev.isPrimary || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 6 || performance.now() - down.t > 600) return;
+    down = null;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, camera);
+    const o = ray.ray.origin, d = ray.ray.direction, t = (U.uTide.value - o.y) / d.y;   // shortcut: flat surface at tide level (ignores the waves' ±Hs/2)
+    if (t > 0 && isFinite(t)) probe(o.clone().addScaledVector(d, t));
+  });
 }
 $('vTop').onclick = () => view('top');
 $('vAngled').onclick = () => view('angled');
 $('vReset').onclick = () => view('reset');
+if ($('vUnder')) $('vUnder').onclick = () => view('underwater');
 view('reset');
 
 // ---------------- labels, resize, loop ----------------
@@ -919,6 +1524,25 @@ renderer.setAnimationLoop(now => {
   U.uMurk.value += (target.murk - U.uMurk.value) * e; U.uSpeedOut.value += (target.speedOut - U.uSpeedOut.value) * e;
   U.uTide.value += (target.tide - U.uTide.value) * e;
   for (const f of floats) { f.position.y = U.uTide.value; f.updateMatrix(); }
+  U.uCurOff.value.x += U.uCurAmb.value.x * dt; U.uCurOff.value.y -= U.uCurAmb.value.y * dt;   // world z = −north
+  // underwater: keep the camera off the seabed, then switch fog, background and clip planes by which side of the surface it is on
+  if (UW.on) { const b = bedAt(camera.position.x, -camera.position.z);
+    if (b < 10) camera.position.y = Math.max(camera.position.y, b + 0.25);
+    controls.target.y = clamp(controls.target.y, bedAt(controls.target.x, -controls.target.z) + 0.05, U.uTide.value - 0.2); }
+  const under = camera.position.y < U.uTide.value, nearP = clamp(camera.position.distanceTo(controls.target) * 0.02, 0.05, 2);
+  if (Math.abs(camera.near - nearP) > 0.01) { camera.near = nearP; camera.far = nearP * 20000; camera.updateProjectionMatrix(); }
+  if (under) {
+    // visibility from water quality (SWIM.vis: turbidity → Secchi); without it, shortcut: ~2.5 m × clarity
+    const vis = clamp(target.vis ?? 2.5 * (1 - U.uMurk.value), 0.4, 12), depth = U.uTide.value - camera.position.y;
+    FOG_UW.density = 1.7 / vis;   // FogExp2 is exp(−(ρd)²): ~95 % haze at the visibility distance
+    U.uUwAtt.value = 3 / vis;     // Beer–Lambert on the surface seen from below: 5 % contrast at the visibility distance
+    FOG_UW.color.set('#5b6e5a').lerp(U.uTempCol.value, 0.25).lerp(MURK, U.uMurk.value * 0.4).multiplyScalar(Math.exp(-0.12 * depth));   // turbid green-grey, darker deeper
+    scene.fog = FOG_UW; scene.background = FOG_UW.color;
+  } else { scene.fog = FOG_AIR; scene.background = skyTex; }
+  if (TRACERS) TRACERS.update(dt, under);
+  { const c = currentAt(camera.position.x, -camera.position.z); SNOW.update(dt, under, c); }
+  marker.scale.setScalar(clamp(camera.position.distanceTo(marker.position) * 0.012, 0.3, 40));
+  if (marker.visible && probeEl() && probeEl().hidden) marker.visible = false;
   U.uTime.value = clock.getElapsedTime();
   if (MODEL) {   // explicit steps under the stability limit; extra steps while warming up
     const u = MODEL.u, extra = Math.min(MODEL.warm, 40 * MODEL.dtMax), span = dt + extra, n = Math.max(1, Math.ceil(span / MODEL.dtMax));
@@ -930,7 +1554,7 @@ renderer.setAnimationLoop(now => {
   renderer.render(scene, camera);
   for (const l of labels) {
     tmp.copy(l.p).project(camera);
-    const vis = tmp.z < 1 && Math.abs(tmp.x) < 1.1 && Math.abs(tmp.y) < 1.1 && l.p.distanceTo(camera.position) < clamp(camera.position.y * 8, 1200, 7000);
+    const vis = !under && tmp.z < 1 && Math.abs(tmp.x) < 1.1 && Math.abs(tmp.y) < 1.1 && l.p.distanceTo(camera.position) < clamp(camera.position.y * 8, 1200, 7000);
     l.el.style.display = vis ? '' : 'none';
     if (vis) l.el.style.left = `${(tmp.x + 1) / 2 * innerWidth}px`, l.el.style.top = `${(1 - tmp.y) / 2 * innerHeight}px`;
   }

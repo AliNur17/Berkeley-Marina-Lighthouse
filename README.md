@@ -1,7 +1,11 @@
 # Berkeley Marina 3D — live water conditions
 
-A single-file, offline-first 3D map of Berkeley Marina (California) with an animated water surface driven by
-public water-quality, wave and temperature data. Open `index.html` in a browser. No server, no build, no API keys.
+A single-file, offline-first 3D map of Berkeley Marina (California) for people planning a swim on a given day. The
+water surface, currents and an underwater view are driven by public water-quality, wave, tide, current and temperature
+data, and a swim planner scores each daylight hour. Open `index.html` in a browser. No server, no build, no API keys.
+
+**Not safety advice.** Harbour basins, fairways and boat channels are often closed to swimming: check local rules first.
+The water-quality index is not a bacteria test (see California BeachWatch).
 
 ## Run it
 
@@ -23,11 +27,13 @@ That's all. If your browser blocks something when opening from `file://`, serve 
 | Orbit | left-drag |
 | Pan | right-drag, Ctrl/Shift-drag, or arrow keys |
 | Zoom | mouse wheel / pinch |
-| Views | **Top-down** (north up), **Angled** (~37°, looking north), **Reset camera** |
+| Views | **Top-down** (north up), **Angled** (~37°, looking north), **Underwater** (~1.5 m below the surface, looking level; orbit up to see the surface from below), **Reset camera** |
+| Probe | tap or click the water: position, depth (at MSL and at the current tide), current, local model wave height |
+| Bubbles | every panel floats over the full-screen 3D view; tap its header to minimise it to a pill or expand it again (remembered) |
 | Quality | **Low / Medium / High** (saved, page reloads) |
-| Time slider (bottom centre) | drag from 2 days ago to 3 days ahead, hourly. **Now** returns to live. The 3D water and the panel follow the selected hour |
-| Colour the water by | checkboxes in the conditions panel: **Temperature**, **Depth** (modelled coves), **Movement** (surface water speed). Ticked layers are averaged; none = natural colour |
-| Demo mode | checkbox + sliders for wave height, direction, period, temperature, quality (time slider paused) |
+| Day strip + time slider (bottom) | day chips from 2 days ago to 3 days ahead with a swim-verdict dot; tapping one jumps to that day's best window. The slider moves hourly; **Now** returns to live. The 3D water, currents and tiles follow the selected hour |
+| Colour the water by | Layers bubble: **Temperature**, **Depth** (modelled coves), **Movement** (surface water speed). Ticked layers are averaged; none = natural colour. **Currents** shows streaks carried by the computed flow (×40 speed) |
+| Demo mode | Layers bubble: checkbox + sliders for wave height, direction, period, temperature, quality (time slider paused) |
 
 ## Architecture
 
@@ -40,12 +46,18 @@ index.html
    ├─ CONFIG / QUALITY     everything you may want to edit (top of the script)
    ├─ static scene         land (extruded coastline), parks, parking, roads, docks, breakwaters,
    │                       buildings: each layer merged into ONE mesh (≈10 draw calls total)
+   ├─ static scene         plain white map: land, roads, buildings and docks are near-white so only water and
+   │                       seabed carry colour
    ├─ seabed               surveyed bathymetry mesh for the coves; flat 3.5 m floor elsewhere
-   ├─ wave model           GPU mild-slope solver over the bathymetry (Brickyard Cove, South Cove, marina)
+   ├─ currents (FLOW)      friction-dominated potential flow on a 10 m grid, solved once in a Web Worker
+   ├─ wave model           GPU mild-slope solver with currents over the bathymetry (Brickyard Cove, South Cove, marina)
    ├─ water                one shader, two meshes: model-driven surface inside the coves, Gerstner waves
-   │                       outside, blended over a 150 m edge. Analytic normals, ripples, foam, fog.
+   │                       outside, blended over a 150 m edge. Analytic normals, ripples, foam, fog; seen from
+   │                       below when the camera is underwater
    ├─ data layer           fetch → item {value, status, source, time, measured|simulated}
    │                       → badge derived from the item, never set by hand
+   ├─ swim planner (SWIM)  side-effect-free scoring of an hour / a day from the same items and series
+   ├─ UI                   translucent bubbles over the full-screen canvas: hero, day strip, tiles, layers, controls, probe
    └─ render loop          eases water uniforms toward new conditions over ~2 s
 
 tools/bake-osm.mjs         one-time data prep (Node 18+, no dependencies): Overpass → index.html
@@ -63,6 +75,7 @@ Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (T
 | **Water temperature** | NOAA CO-OPS 9414863 Richmond (~10 km), `water_temperature` | CO-OPS 9414750 Alameda → Open-Meteo model SST → last good → simulated | LIVE / ESTIMATED |
 | Wind (ripples, whitecaps, wave fallback) | NOAA CO-OPS 9414863 Richmond `wind` | Alameda → none | shown in wave card |
 | **Tide** (water depth in the wave model, floating docks) | NOAA CO-OPS 9414863 Richmond `water_level`, datum MSL | Richmond astronomical `predictions` → Alameda → last good → simulated (0 m) | LIVE / ESTIMATED |
+| **Current** (bay flow, drives the cove currents and the waves) | NOAA CO-OPS **SFB1218 Emeryville Marina** `currents_predictions` (harmonic prediction, bin 1, hourly, ~3 km S) | none → simulated (still water) | ESTIMATED |
 | Map | OpenStreetMap via Overpass API, baked 2026-12-17 | — | — |
 | Seabed | NOAA Office of Coast Survey, National Bathymetric Source **BlueTopo** tile BH44J5D6 (4 m, NAVD88), baked 2026-12-17 | — | — |
 
@@ -89,7 +102,10 @@ The legacy USGS endpoint (`waterservices.usgs.gov/nwis`) now returns 403. This a
   y −900…400 m). Elsewhere waves are the uniform Gerstner sea, and other lagoons (e.g. Aquatic Park) use a ~12% shelter mask.
 - The model runs one representative wave (period and direction), not a full spectrum. It needs ≥7 grid cells per
   wavelength, so it is run at no shorter than ~5.7 s (Medium), 3.5 s (High) or 7 s (Low). The wave card says when the
-  period was raised. Currents, wind growth inside the coves and wave set-up are not modelled.
+  period was raised. Wind growth inside the coves and wave set-up are not modelled.
+- **No measured current exists at the marina.** The bay current is a NOAA *harmonic prediction* for Emeryville Marina
+  (SFB1218, ~3 km S): astronomical tide only, no wind drift, river outflow or storm surge. It is badged ESTIMATED.
+  Currents inside the coves are computed from it (see below) and are an approximation, not a measurement.
 - Seabed: 93% of the box is surveyed. Unsurveyed water is assumed 1 m below MSL. BlueTopo blends surveys of different
   ages, and marina basins are dredged periodically, so local depths can be off by tens of centimetres.
 - If the GPU can't render to float textures (rare; some old mobiles), the model switches off and the wave card says so.
@@ -109,9 +125,50 @@ Every refresh also loads the hourly series behind the slider (same sources, no e
 | Temperature | NOAA CO-OPS 6-min record (RECORDED), else model | Open-Meteo sea-surface temperature forecast (ESTIMATED) |
 | Water quality | USGS 15-min record (RECORDED) | **No forecast exists.** Shows the latest USGS reading, labelled ESTIMATED with "assumes the latest reading persists" |
 | Wind | NOAA CO-OPS record | Open-Meteo weather forecast (`api.open-meteo.com/v1/forecast`) |
+| Tide | NOAA CO-OPS 6-min record (RECORDED), else prediction | NOAA astronomical prediction (ESTIMATED) |
+| Current | NOAA SFB1218 harmonic prediction (ESTIMATED) | same (ESTIMATED) |
 
-A value is used only if it lies within 60–90 min of the selected hour; otherwise that card falls back to SIMULATED and the
-banner says "no data for the selected time". The sparkline is the model wave height: solid = past, dashed = forecast.
+A value is used only if it lies within 60–90 min of the selected hour; otherwise that tile falls back to SIMULATED and the
+warnings pill says "no data for the selected time". The sparkline is coloured by the swim score, with the best windows highlighted.
+
+## Swim planner
+
+`SWIM` in `index.html` turns the same items and series into a verdict. It has no side effects and fetches nothing.
+
+- `SWIM.at(T)`: score 0–100, verdict **Good / Fair / Poor / Not advised**, colour, reasons (weakest first), wetsuit
+  advice and a badge. Near "now" it uses the live items, otherwise the hour's values from the slider series.
+- `SWIM.day(dayStart)`: evaluates every daylight hour of that (Pacific-time) day and returns the mean water temperature,
+  the highest waves and current, the **best window** (neighbouring hours with the same verdict within 5 points of the best
+  score) and the day's verdict. Day chips use it.
+- `SWIM.sun(t)`: sunrise and sunset at the marina from the NOAA solar-calculator equations (±1 min; checked at startup
+  against the 2026 June solstice, 05:48 / 20:34 PDT).
+- `SWIM.vis(wq)`: underwater visibility, below.
+
+Each factor scores 100 at its "good" value and 0 at its limit, linearly (`CONFIG.swim`):
+
+| Factor | Good | Limit (→ Not advised) | Notes |
+|---|---|---|---|
+| Water temperature | ≥ 18 °C | < 10 °C | Bay water is ~10–18 °C all year; wetsuit advice by temperature (4/3 mm + hood below 13 °C, 3/2–4/3 mm below 16 °C, …) |
+| Waves (offshore Hs) | ≤ 0.3 m | ≥ 1.0 m | Open-Meteo value outside the breakwater; the coves are calmer |
+| Bay current | ≤ 0.2 m/s | ≥ 0.6 m/s | a recreational swimmer manages ~0.8 m/s |
+| Wind | ≤ 5 m/s | ≥ 12 m/s (Beaufort 6) | |
+| Water-quality index | 100 | — (never vetoes) | clarity, oxygen, algae; **not a bacteria test** |
+| Daylight | sunrise … sunset | night | 60 within 30 min of sunrise/sunset (boats can't see swimmers) |
+| Tide | | | +5 bonus near slack water (rise rate < 5 cm/h) |
+
+Score = ½·(weakest factor) + ½·(mean of factors), plus the slack bonus. Any limit makes the hour **Not advised** (score ≤ 15).
+Good ≥ 70, Fair ≥ 45, else Poor. A missing temperature or wave value counts as 40 and is listed as a reason. The verdict
+carries the **weakest badge among its inputs**, so a verdict built on forecasts says ESTIMATED and one built on demo
+values says SIMULATED.
+
+**Underwater visibility** (Details tile, and the fog distance in the underwater view) comes from USGS turbidity:
+Secchi depth ≈ 1.7 / K_d (Poole–Atkins), K_d ≈ 0.4 + 0.07·FNU per metre (a rough fit for turbid estuaries), horizontal
+visibility ≈ 1.2 × Secchi. 0 FNU → ~5 m, 10 FNU → ~1.9 m, 25 FNU → ~0.9 m. Without turbidity it inverts the quality index;
+without any data it assumes 1.5 m. Real visibility also depends on algae, dissolved colour and light; treat it as ESTIMATED.
+
+The planner is a rule of thumb from bay-scale values, **not safety advice**. `SWIM.disclaimer` (shown in the UI) says so,
+reminds you that harbour basins and boat channels are often closed to swimming, and links California BeachWatch
+(https://beachwatch.waterboards.ca.gov) for bacteria results.
 
 ## Seabed and wave model (Brickyard Cove, South Cove, marina)
 
@@ -121,10 +178,35 @@ on a 5 m grid and converts NAVD88 to mean sea level (MSL is 0.997 m above NAVD88
 from 0.4 m on the mudflats to 9.4 m in the dredged marina basin. The seabed is drawn as a mesh, mud-coloured when
 shallow and darker when deep. Land and breakwaters come from the same OSM outlines as the map.
 
-**Wave physics.** A GPU solver (Three.js `GPUComputationRenderer`, one 400×325 float texture at Medium) integrates the
-time-dependent **mild-slope equation** at the representative frequency ω:
+**Currents.** `FLOW` computes the depth-averaged current on a 10 m grid over the same box (`solveFlow`):
 
-    η_tt = ∇·(c·c_g ∇η) − (ω² − k²·c·c_g)·η − μ·η_t
+- The flow is treated as **friction-dominated potential flow**. With Manning-type bottom friction the discharge per unit
+  width is q = −K·∇ψ with K = h^(5/3) (h = depth at MSL), and continuity gives ∇·(K∇ψ) = ∂η/∂t.
+- Three unit cases are solved: 1 m/s east and 1 m/s north imposed on the open edges (scaled so that water at the NOAA
+  station depth, 2.5 m, moves at exactly 1 m/s), and a tide rising at 1 m/s with the edges held level. The live field is
+  their sum weighted by the SFB1218 current (east, north components) and the tide's rise rate (from the NOAA prediction,
+  ±1 h). So the bay current runs faster over deep water and slower over the flats, and the coves fill on the flood and
+  drain on the ebb, with inflow = cove area × rise rate.
+- Each case is a Jacobi-preconditioned conjugate-gradient solve (relative residual 10⁻¹⁰). All three run once, about 1 s
+  in total, in a **Web Worker** so the page stays responsive (on the main thread if workers are blocked). After that each
+  hour is just a weighted sum, uploaded as a half-float texture for the shaders. Ponds not connected to the open edges
+  get no flow.
+- Limits: quasi-steady and depth at MSL; no inertia, so no eddies, jets or flow separation behind the breakwater tips.
+  It ignores wind-driven drift (often the larger surface current on a windy afternoon) and density/river effects. The
+  speed is clamped to 1.5 m/s. Use it to see where water goes and roughly how fast, not as a measured value (ESTIMATED).
+
+**Wave physics.** A GPU solver (Three.js `GPUComputationRenderer`, one 400×325 float texture at Medium) integrates the
+time-dependent **mild-slope equation with currents** (Kirby 1984 form) at the representative absolute frequency ω:
+
+    D²η = ∇·(c·c_g ∇η) − (σ² − k²·c·c_g)·η − μ·Dη,   D = ∂/∂t + U·∇,   ω = σ(k) + k·U
+
+U is the computed current. Two wave–current effects follow:
+
+- **Doppler shift.** In each cell k solves ω = σ(k) + k·U (three Newton steps on the full dispersion relation, with the
+  incoming wave direction). Against the current the waves shorten and steepen; with it they lengthen. σ, the frequency
+  felt in the moving water, sets c, c_g and the breaking and friction terms. The ∇·U·Dη term is dropped (small here).
+- **Advection.** η and Dη are carried by U (first-order upwind differences, stable because |U|·Δt/Δx ≪ 1), so the
+  current carries the wave field and refracts it across current gradients, for example at the cove entrances on the ebb.
 
 k, c and c_g come from the full linear dispersion relation at the local depth h = tide − seabed, so the model reproduces:
 
@@ -177,6 +259,23 @@ All of it is in `waveComponents()` and the water shaders in `index.html`.
 The quality index is the worst of three 0–1 scores (`ideal` → 1, `poor` → 0, see `CONFIG.wq`). The status label
 (Good / Fair / Poor) uses the `good` and `poor` thresholds.
 
+### Interface and views
+
+- **Full-screen 3D, MSN-Weather layout.** The canvas fills the window. Everything else floats over it as iOS-style
+  translucent bubbles (blurred, semi-transparent): a hero bubble with the swim verdict, water temperature and any
+  warnings; the day strip and hourly slider at the bottom; a grid of detail tiles (water temperature, waves, current,
+  tide, water quality, wind, underwater visibility, daylight); a layers bubble; and the view controls. Each bubble
+  minimises to a pill showing one key value and expands again; the state is remembered. Every value keeps its units,
+  status, time, source and badge (behind a tap when minimised).
+- **White map.** Land, coastline, roads, buildings and docks are plain near-white with light shading, so only the water,
+  seabed and currents carry colour.
+- **Current streaks.** Short fading streaks drift with the computed current at ×40 speed (labelled), so slow tidal flow is visible.
+- **Underwater view.** Puts the camera about 1.5 m below the surface. Underwater fog matches the estimated visibility,
+  the surface is drawn from below (brighter inside Snell's window), and suspended particles drift with the current at
+  real speed.
+- **Probe.** Tap the water for latitude/longitude, depth at MSL and at the current tide, the local current and the
+  model wave height there, each labelled ESTIMATED or MODEL.
+
 ## Configuration / API setup
 
 Edit the `CONFIG` block at the top of the module script in `index.html`:
@@ -187,7 +286,8 @@ Edit the `CONFIG` block at the top of the module script in `index.html`:
 - **Keys.** None needed. Optional `usgsApiKey` (free from https://api.data.gov/signup/) raises the USGS rate limit
   if many people share one IP.
 - **Freshness.** `refreshMinutes`, `maxAgeMin`, `discardAfterHours`, `timeoutMs`.
-- **Physics.** `bayDepthM`, `fetchKm`. **Thresholds.** `wq`. **Demo defaults.** `demo`.
+- **Current station.** `currentStation` (NOAA CO-OPS current-prediction station id and depth bin).
+- **Physics.** `bayDepthM`, `fetchKm`. **Thresholds.** `wq`, and `swim` for the swim planner. **Demo defaults.** `demo`.
 
 ### Re-baking the map and seabed
 
@@ -215,7 +315,8 @@ not a constraint (GPU memory use is a few MB). The fill-rate cost is the water f
 | High | 448² | 8 + 8 | 640×520 @ 2.5 m | 2.0 | on | — |
 
 The wave model costs one small full-texture pass per step (about one step per frame, up to 40 per frame for a few
-seconds while it warms up). Its GPU memory is a few MB.
+seconds while it warms up). Its GPU memory is a few MB. The current solve runs once at startup (~1 s, in a Web Worker,
+so the page doesn't freeze); until it finishes the coves show still water.
 
 - Integrated GPU or battery: use **Low**. The FPS counter is in the toolbar.
 - Still slow: lower `pixelRatio` in `QUALITY.low` to 0.75, or reduce `seg`.
@@ -242,10 +343,10 @@ check `chrome://gpu` or `about:support`. On remote desktops or VMs, WebGL may be
 - Some corporate browsers block all `fetch` from `file://`. Use `python -m http.server` as shown above.
 
 **Missing or delayed data.**
-- Yellow banner in the panel = something isn't live; each line says which source failed and why.
+- Warnings pill in the hero bubble = something isn't live; expand it to see which source failed and why.
 - DELAYED badge = the station stopped reporting recently (maintenance is common). The last value is still shown with its age.
-- A source failure falls back down the chain in the table above. If everything fails, the card says SIMULATED and the
-  banner says so. Data refreshes every 10 min and immediately when the browser comes back online.
+- A source failure falls back down the chain in the table above. If everything fails, the tile says SIMULATED and the
+  warnings pill says so. Data refreshes every 10 min and immediately when the browser comes back online.
 - USGS stations occasionally drop a parameter (e.g. chlorophyll). The index then uses the remaining ones and lists what it used.
 
 **Map looks wrong or empty.** If `index.html` shows "Map data missing", the `geo` block was overwritten. Re-run the bake script.
