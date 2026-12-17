@@ -207,7 +207,7 @@ unknown), and dark spots along that shore are mixed with tree shadow, so none we
 searched for seabed highs, but in this basin it is built from sparse older soundings with about ±1 m uncertainty, so
 its 1–2 m bumps cannot be told apart from interpolation and none were used.
 
-In the app each item becomes low-poly boulders or a wooden post/trunk. A pink ring at the surface marks each one from
+In the app each item becomes low-poly boulders or a wooden post/trunk. A pink ring with a yellow warning triangle at the surface marks each one from
 above (Layers: "Rocks & obstructions"). The probe names the nearest item within 150 m, with its source. Positions are
 RECORDED (charts and photos, about ±5–10 m); heights are estimates, because the chart gives no depths here:
 "covers and uncovers" rocks top out at −0.3 m MSL, the rock toe near the surface, and the snag below low water. The

@@ -184,7 +184,7 @@
     <div class="mut">Water quality: poorer water is browner, cloudier and carries foam streaks</div>
     <div class="bar" id="wqBar" style="margin-left:0"></div><div class="ticks" style="margin-left:0"><span>Poor</span><span>Fair</span><span>Good</span></div>
     <label class="ly"><input type="checkbox" id="tracers" checked> Current streaks <span class="mut">(×<span id="trX">40</span> speed, 8 s trails)</span></label>
-    <label class="ly"><input type="checkbox" id="hazOn" checked> Rocks &amp; obstructions <span class="mut">(NOAA chart + aerial photos; pink rings)</span></label>
+    <label class="ly"><input type="checkbox" id="hazOn" checked> Rocks &amp; obstructions <span class="mut">(NOAA chart + aerial photos; ⚠ markers)</span></label>
   </div>
   <div class="sec keyl">
     <span><span class="badge live">LIVE</span> recent measurement</span><span><span class="badge delayed">DELAYED</span> old measurement</span>
@@ -1522,7 +1522,14 @@ const hazMarks = (() => {
   c.lineWidth = 9; c.strokeStyle = '#fff'; c.beginPath(); c.arc(32, 32, 22, 0, 7); c.stroke(); c.lineWidth = 5; c.strokeStyle = '#d6336c'; c.stroke();
   const pts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(HAZ.flatMap(h => [h.e, 0.6, -h.n]), 3)),
     new THREE.PointsMaterial({ size: 18, sizeAttenuation: false, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false }));
-  pts.renderOrder = 8; pts.frustumCulled = false; scene.add(pts); return pts;
+  pts.renderOrder = 8; pts.frustumCulled = false; scene.add(pts);
+  // warning triangle drawn in the top half of a larger sprite, so it sits just above the ring on screen
+  const tc = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), t = tc.getContext('2d');
+  t.lineJoin = 'round'; t.beginPath(); t.moveTo(64, 4); t.lineTo(90, 44); t.lineTo(38, 44); t.closePath();
+  t.lineWidth = 10; t.strokeStyle = '#fff'; t.stroke(); t.fillStyle = '#ffcc00'; t.fill(); t.lineWidth = 3; t.strokeStyle = '#3a2a00'; t.stroke();
+  t.fillStyle = '#3a2a00'; t.font = 'bold 26px system-ui, sans-serif'; t.textAlign = 'center'; t.fillText('!', 64, 40);
+  const tri = new THREE.Points(pts.geometry, new THREE.PointsMaterial({ size: 48, sizeAttenuation: false, map: new THREE.CanvasTexture(tc), transparent: true, depthWrite: false, fog: false }));
+  tri.renderOrder = 9; tri.frustumCulled = false; pts.add(tri); return pts;   // child: follows the tide and the layer toggle
 })();
 function nearestHazard(e, n, max = 150) {   // → { h, d, dir } or null
   let best = null; for (const h of HAZ) { const d = Math.hypot(h.e - e, h.n - n); if (d <= max && (!best || d < best.d)) best = { h, d, dir: (Math.atan2(h.e - e, h.n - n) * 180 / Math.PI + 360) % 360 }; }
