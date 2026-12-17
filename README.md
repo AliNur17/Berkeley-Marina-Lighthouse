@@ -5,6 +5,11 @@ public water-quality, wave and temperature data. Open `index.html` in a browser.
 
 ## Run it
 
+**Online:** https://alinur17.github.io/Berkeley-Marina-Lighthouse/ (GitHub Pages, served from `main` / root,
+so every push to `main` updates the site within a minute or two).
+
+**Locally:**
+
 1. Double-click `index.html` (or drag it into Chrome, Edge, Firefox or Safari).
 2. Internet is needed for Three.js (jsDelivr CDN) and the live data. The map itself is embedded in the file.
 
