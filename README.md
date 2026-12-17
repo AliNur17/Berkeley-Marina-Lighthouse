@@ -25,25 +25,31 @@ That's all. If your browser blocks something when opening from `file://`, serve 
 | Zoom | mouse wheel / pinch |
 | Views | **Top-down** (north up), **Angled** (~37°, looking north), **Reset camera** |
 | Quality | **Low / Medium / High** (saved, page reloads) |
-| Demo mode | checkbox + sliders for wave height, direction, period, temperature, quality |
+| Time slider (bottom centre) | drag from 2 days ago to 3 days ahead, hourly. **Now** returns to live. The 3D water and the panel follow the selected hour |
+| Colour the water by | checkboxes in the conditions panel: **Temperature**, **Depth** (modelled coves), **Movement** (surface water speed). Ticked layers are averaged; none = natural colour |
+| Demo mode | checkbox + sliders for wave height, direction, period, temperature, quality (time slider paused) |
 
 ## Architecture
 
 ```
 index.html
 ├─ <script id="geo">      OpenStreetMap geometry, pre-projected to local metres (≈230 KB JSON)
-├─ importmap               three@0.170.0 + OrbitControls + BufferGeometryUtils from jsDelivr
+├─ <script id="bathy">    NOAA BlueTopo seabed, 5 m grid, int8 decimetres vs MSL, base64 (≈110 KB)
+├─ importmap               three@0.170.0 + OrbitControls + BufferGeometryUtils + GPUComputationRenderer from jsDelivr
 └─ <script type="module">
    ├─ CONFIG / QUALITY     everything you may want to edit (top of the script)
    ├─ static scene         land (extruded coastline), parks, parking, roads, docks, breakwaters,
    │                       buildings: each layer merged into ONE mesh (≈10 draw calls total)
-   ├─ water                one ShaderMaterial: Gerstner waves (vertex) + analytic normals,
-   │                       ripples, foam, fog (fragment). No textures.
+   ├─ seabed               surveyed bathymetry mesh for the coves; flat 3.5 m floor elsewhere
+   ├─ wave model           GPU mild-slope solver over the bathymetry (Brickyard Cove, South Cove, marina)
+   ├─ water                one shader, two meshes: model-driven surface inside the coves, Gerstner waves
+   │                       outside, blended over a 150 m edge. Analytic normals, ripples, foam, fog.
    ├─ data layer           fetch → item {value, status, source, time, measured|simulated}
    │                       → badge derived from the item, never set by hand
    └─ render loop          eases water uniforms toward new conditions over ~2 s
 
 tools/bake-osm.mjs         one-time data prep (Node 18+, no dependencies): Overpass → index.html
+tools/bake-bathy.mjs       one-time data prep: NOAA BlueTopo GeoTIFF → 5 m grid → index.html
 ```
 
 Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (Three.js y is up).
@@ -52,13 +58,16 @@ Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (T
 
 | Panel item | Primary source (live) | Fallbacks, in order | Badge |
 |---|---|---|---|
-| **Water quality** | USGS Water Data OGC API `latest-continuous`, station 374938122251801 (SF Bay, NE shore Alcatraz, ~10 km): turbidity (FNU), dissolved O₂ (mg/L), chlorophyll-a (µg/L) | USGS 374811122235001 (Pier 17) → last good value → simulated | LIVE / DELAYED |
+| **Water quality** | USGS Water Data OGC API `continuous` (last 48 h), station 374938122251801 (SF Bay, NE shore Alcatraz, ~10 km): turbidity (FNU), dissolved O₂ (mg/L), chlorophyll-a (µg/L) | USGS 374811122235001 (Pier 17) → last good value → simulated | LIVE / DELAYED |
 | **Wave height** | Open-Meteo Marine API (`wave_height`, `wave_direction`, `wave_period`), nearest model cell ~5 km W | Estimate from NOAA-measured wind (JONSWAP) → last good → simulated | ESTIMATED |
 | **Water temperature** | NOAA CO-OPS 9414863 Richmond (~10 km), `water_temperature` | CO-OPS 9414750 Alameda → Open-Meteo model SST → last good → simulated | LIVE / ESTIMATED |
 | Wind (ripples, whitecaps, wave fallback) | NOAA CO-OPS 9414863 Richmond `wind` | Alameda → none | shown in wave card |
+| **Tide** (water depth in the wave model, floating docks) | NOAA CO-OPS 9414863 Richmond `water_level`, datum MSL | Richmond astronomical `predictions` → Alameda → last good → simulated (0 m) | LIVE / ESTIMATED |
 | Map | OpenStreetMap via Overpass API, baked 2026-12-17 | — | — |
+| Seabed | NOAA Office of Coast Survey, National Bathymetric Source **BlueTopo** tile BH44J5D6 (4 m, NAVD88), baked 2026-12-17 | — | — |
 
 **Badges.** LIVE = measurement younger than `maxAgeMin` (90 min NOAA, 180 min USGS). DELAYED = measurement, but older.
+RECORDED = a past measurement picked with the time slider.
 ESTIMATED = model output or derived. SIMULATED = demo value. Anything older than 48 h is dropped. Simulated values
 are never labelled live: the badge is computed from where the value came from.
 
@@ -76,13 +85,62 @@ The legacy USGS endpoint (`waterservices.usgs.gov/nwis`) now returns 403. This a
   Distances are shown in each card.
 - The water-quality index covers clarity, oxygen and algae. **It is not a swimming or bacteria rating.** For beach
   bacteria see the California BeachWatch program.
-- Waves inside the breakwater and in lagoons are drawn at ~12% via rounded-box masks. That approximates the
-  breakwater; it is not a wave-diffraction model. No tides, currents or shore breakers.
+- **The wave model covers only Brickyard Cove, Shorebird Park's South Cove and the marina** (local box x −300…1300 m,
+  y −900…400 m). Elsewhere waves are the uniform Gerstner sea, and other lagoons (e.g. Aquatic Park) use a ~12% shelter mask.
+- The model runs one representative wave (period and direction), not a full spectrum. It needs ≥7 grid cells per
+  wavelength, so it is run at no shorter than ~5.7 s (Medium), 3.5 s (High) or 7 s (Low). The wave card says when the
+  period was raised. Currents, wind growth inside the coves and wave set-up are not modelled.
+- Seabed: 93% of the box is surveyed. Unsurveyed water is assumed 1 m below MSL. BlueTopo blends surveys of different
+  ages, and marina basins are dredged periodically, so local depths can be off by tens of centimetres.
+- If the GPU can't render to float textures (rare; some old mobiles), the model switches off and the wave card says so.
 - Map simplifications: flat terrain (land at +3 m, so César Chávez Park's hill is flat), building heights from OSM
   `height` / `building:levels`, otherwise 6 m. Multipolygon inner rings (courtyards) are ignored. The coarse Bay
   coastline (SF, Marin, Angel Island, Treasure Island) is context only, and everything east of the baked area is treated as land.
 - OSM park polygons that are more than 20% water (e.g. McLaughlin Eastshore State Park includes open water) are
   dropped by the bake script so they don't hide real water.
+
+## History and forecast slider
+
+Every refresh also loads the hourly series behind the slider (same sources, no extra keys):
+
+| | Past (−48 h … now) | Future (now … +72 h) |
+|---|---|---|
+| Waves | Open-Meteo Marine hindcast (ESTIMATED) | Open-Meteo Marine forecast (ESTIMATED) |
+| Temperature | NOAA CO-OPS 6-min record (RECORDED), else model | Open-Meteo sea-surface temperature forecast (ESTIMATED) |
+| Water quality | USGS 15-min record (RECORDED) | **No forecast exists.** Shows the latest USGS reading, labelled ESTIMATED with "assumes the latest reading persists" |
+| Wind | NOAA CO-OPS record | Open-Meteo weather forecast (`api.open-meteo.com/v1/forecast`) |
+
+A value is used only if it lies within 60–90 min of the selected hour; otherwise that card falls back to SIMULATED and the
+banner says "no data for the selected time". The sparkline is the model wave height: solid = past, dashed = forecast.
+
+## Seabed and wave model (Brickyard Cove, South Cove, marina)
+
+**Bathymetry.** `tools/bake-bathy.mjs` downloads NOAA BlueTopo tile BH44J5D6 (public-domain 4 m GeoTIFF on
+`noaa-ocs-nationalbathymetry-pds`, AWS Open Data), reprojects UTM 10N to the app's local metres, samples it bilinearly
+on a 5 m grid and converts NAVD88 to mean sea level (MSL is 0.997 m above NAVD88 at NOAA 9414863 Richmond). Depths run
+from 0.4 m on the mudflats to 9.4 m in the dredged marina basin. The seabed is drawn as a mesh, mud-coloured when
+shallow and darker when deep. Land and breakwaters come from the same OSM outlines as the map.
+
+**Wave physics.** A GPU solver (Three.js `GPUComputationRenderer`, one 400×325 float texture at Medium) integrates the
+time-dependent **mild-slope equation** at the representative frequency ω:
+
+    η_tt = ∇·(c·c_g ∇η) − (ω² − k²·c·c_g)·η − μ·η_t
+
+k, c and c_g come from the full linear dispersion relation at the local depth h = tide − seabed, so the model reproduces:
+
+| Effect | How |
+|---|---|
+| Shoaling and refraction | c·c_g changes with depth; crests slow and bend over shoals and grow in the shallows |
+| Diffraction | waves spread into the breakwater's shadow through the marina entrance |
+| Reflection | no-flux walls; rubble shores absorb part of each reflection (μ term at wall cells) |
+| Breaking | depth-limited: extra damping where wave height exceeds 0.78·h, drawn as white surf |
+| Bottom friction | quadratic-style damping ∝ A·ω/h |
+| Tide | live NOAA water level changes h everywhere; flats shallower than 5 cm dry out and the seabed shows; floating docks ride the tide |
+
+Open edges use 150 m sponge layers: up-wave edges relax toward the incoming wave (amplitude Hs/(2√2), the same energy as
+Hs), down-wave edges absorb. Stepping is explicit (symplectic Euler) below the stability limit. When the wave period or
+direction changes, the model fast-forwards about 7 simulated minutes so the coves fill with the new waves. The time slider
+drives the model with that hour's waves and tide.
 
 ## How wave motion is derived
 
@@ -108,7 +166,11 @@ All of it is in `waveComponents()` and the water shaders in `index.html`.
 
 | Input | Effect |
 |---|---|
-| Temperature | Body colour on a clear **blue (≤8 °C) → green (15 °C) → yellow (≥22 °C)** scale (legend bar uses the same stops) |
+| Temperature layer | **blue (≤8 °C) → green (15 °C) → yellow (≥22 °C)** |
+| Depth layer | water depth at the current tide, **pale cyan (0 m) → teal → blue → navy (≥6 m)**; modelled coves only |
+| Movement layer | surface orbital water speed a·ω/tanh(kh), **dark violet (still) → magenta → coral → yellow (≥0.6 m/s)**; from the model in the coves, from the offshore sea elsewhere |
+| Colour checkboxes | ticked layers are averaged; none ticked = natural grey-green. The shader ramps and the legend bars come from the same `RAMPS` stops |
+| Depth + clarity | see-through falls off as 1 − e^(−h·att), with att 0.7–2 per metre from water quality (the Bay is turbid), so the seabed shows only in shallow water |
 | Water quality (0–100) | Poorer water mixes the colour toward olive-brown, is less see-through (seabed fades out), and gets drifting foam/scum streaks |
 | Wave height / wind | Amplitude, crest sharpness, whitecaps |
 
@@ -127,7 +189,7 @@ Edit the `CONFIG` block at the top of the module script in `index.html`:
 - **Freshness.** `refreshMinutes`, `maxAgeMin`, `discardAfterHours`, `timeoutMs`.
 - **Physics.** `bayDepthM`, `fetchKm`. **Thresholds.** `wq`. **Demo defaults.** `demo`.
 
-### Re-baking the map
+### Re-baking the map and seabed
 
 ```bash
 node tools/bake-osm.mjs
@@ -137,16 +199,23 @@ This queries Overpass (with retry and backoff; the public server is often busy) 
 `<script id="geo">` block. Raw responses are cached in `tools/.osm-cache/` (git-ignored); delete it to re-download.
 Change `CORE` (detailed box), `WIDE` (coastline box) or `ORIGIN` at the top of the script.
 
+`node tools/bake-bathy.mjs` rewrites only `<script id="bathy">`. To move or grow the modelled area, change `REGION`
+(local metres) and, if it leaves tile BH44J5D6, `TIFF_URL` (find tiles in the BlueTopo tile-scheme GeoPackage in
+the same bucket). A larger area means a larger GPU grid.
+
 ## Performance tuning
 
-Measured at Medium: **10 draw calls, ~222k triangles (166k of them water), no textures.** The 4 GB VRAM target is
+Measured at Medium: **14 draw calls, ~650k triangles** (166k Gerstner water, 260k model-area water, 166k surveyed seabed), 4 small data textures. The 4 GB VRAM target is
 not a constraint (GPU memory use is a few MB). The fill-rate cost is the water fragment shader.
 
-| Preset | Water grid | Waves + ripples | Pixel-ratio cap | MSAA | FPS cap |
-|---|---|---|---|---|---|
-| Low | 160² | 4 + 3 | 1.0 | off | 30 |
-| Medium (default) | 288² | 6 + 5 | 1.5 | on | — |
-| High | 448² | 8 + 8 | 2.0 | on | — |
+| Preset | Water grid | Waves + ripples | Wave-model grid | Pixel-ratio cap | MSAA | FPS cap |
+|---|---|---|---|---|---|---|
+| Low (default on touch devices) | 160² | 4 + 3 | 320×260 @ 5 m | 1.0 | off | 30 |
+| Medium (default) | 288² | 6 + 5 | 400×325 @ 4 m | 1.5 | on | — |
+| High | 448² | 8 + 8 | 640×520 @ 2.5 m | 2.0 | on | — |
+
+The wave model costs one small full-texture pass per step (about one step per frame, up to 40 per frame for a few
+seconds while it warms up). Its GPU memory is a few MB.
 
 - Integrated GPU or battery: use **Low**. The FPS counter is in the toolbar.
 - Still slow: lower `pixelRatio` in `QUALITY.low` to 0.75, or reduce `seg`.
@@ -184,6 +253,6 @@ check `chrome://gpu` or `about:support`. On remote desktops or VMs, WebGL may be
 ## Attribution and licences
 
 - Map data © OpenStreetMap contributors, ODbL 1.0 — https://www.openstreetmap.org/copyright
-- Water data: NOAA CO-OPS and USGS (U.S. public domain). Marine model: Open-Meteo (CC BY 4.0).
+- Water data: NOAA CO-OPS and USGS (U.S. public domain). Bathymetry: NOAA National Bathymetric Source BlueTopo (U.S. public domain). Marine model: Open-Meteo (CC BY 4.0).
 - Three.js (MIT). No Google imagery, tiles or 3D assets are used.
 - Code: see `LICENSE`.
