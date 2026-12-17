@@ -183,7 +183,7 @@
   <div class="sec">
     <div class="mut">Water quality: poorer water is browner, cloudier and carries foam streaks</div>
     <div class="bar" id="wqBar" style="margin-left:0"></div><div class="ticks" style="margin-left:0"><span>Poor</span><span>Fair</span><span>Good</span></div>
-    <label class="ly"><input type="checkbox" id="tracers" checked> Current streaks <span class="mut">(drift sped up ×40)</span></label>
+    <label class="ly"><input type="checkbox" id="tracers" checked> Current streaks <span class="mut">(×<span id="trX">40</span> speed, 8 s trails)</span></label>
   </div>
   <div class="sec keyl">
     <span><span class="badge live">LIVE</span> recent measurement</span><span><span class="badge delayed">DELAYED</span> old measurement</span>
@@ -838,10 +838,11 @@ if (MODEL) {   // modelled area: one vertex per model cell, displaced by the mod
   const m = new THREE.Mesh(g, waterMat(true)); m.frustumCulled = false; scene.add(m);
 } else U.uRegion.value.set(0, 0, 0, 0);   // no model: Gerstner water everywhere
 
-// Current streaks: particles carried by the computed current (sped up ×40 so slow flows are visible), drawn as screen-space
+// Current streaks: particles carried by the computed current (sped up with zoom so slow flows are visible), drawn as screen-space
 // ribbons from the head back along the local velocity, white with a dark rim so they read over any water colour
 const TRACERS = FLOW && (() => {
-  const n = Q.seg > 200 ? 2400 : 1200, LIFE = 20, SPEEDUP = 40, TAIL_S = 2, HX = new Float32Array(n), HZ = new Float32Array(n), AGE = new Float32Array(n);
+  // speed-up scales with camera distance so streaks keep a readable screen length at any zoom; it is shown in the label
+  const n = Q.seg > 200 ? 2400 : 1200, LIFE = 20, TAIL_S = 8, HX = new Float32Array(n), HZ = new Float32Array(n), AGE = new Float32Array(n);
   const spawn = (k, age) => { const i = FLOW.wet[Math.floor(Math.random() * FLOW.wet.length)];
     HX[k] = SIM.x0 + (i % FLOW.nx + Math.random()) * FLOW.c; HZ[k] = -(SIM.y0 + (Math.floor(i / FLOW.nx) + Math.random()) * FLOW.c); AGE[k] = age; };
   for (let k = 0; k < n; k++) spawn(k, Math.random() * LIFE);
@@ -850,7 +851,7 @@ const TRACERS = FLOW && (() => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('other', new THREE.BufferAttribute(O, 3));
   g.setAttribute('age', new THREE.BufferAttribute(A, 1)); g.setAttribute('sk', new THREE.BufferAttribute(SK, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
-  const uni = { uY: { value: 0 }, uW: { value: 5 * renderer.getPixelRatio() }, uRes: { value: new THREE.Vector2(1, 1) } };
+  const uni = { uY: { value: 0 }, uW: { value: 7 * renderer.getPixelRatio() }, uRes: { value: new THREE.Vector2(1, 1) } };
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: uni,
     vertexShader: /* glsl */`attribute vec3 other; attribute vec2 sk; attribute float age; uniform float uY, uW; uniform vec2 uRes; varying float vA, vS, vT;
       void main() {
@@ -862,11 +863,13 @@ const TRACERS = FLOW && (() => {
       }`,
     fragmentShader: /* glsl */`varying float vA, vS, vT;
       void main() { float s = abs(vS), core = 1.0 - smoothstep(0.35, 0.6, s);
-        gl_FragColor = vec4(mix(vec3(0.03, 0.08, 0.14), vec3(1.0), core), vA * (1.0 - 0.85 * vT) * mix(0.5, 1.0, core) * (1.0 - smoothstep(0.8, 1.0, s))); }` }));
+        gl_FragColor = vec4(mix(vec3(0.03, 0.08, 0.14), vec3(1.0), core), min(1.0, 1.3 * vA) * (1.0 - 0.8 * vT * vT) * mix(0.65, 1.0, core) * (1.0 - smoothstep(0.8, 1.0, s))); }` }));
   mesh.frustumCulled = false; mesh.renderOrder = 5; scene.add(mesh);
-  const box = $('tracers'), res = new THREE.Vector2();
+  const box = $('tracers'), res = new THREE.Vector2(), lbl = $('trX');
   return { update(dt, under) {
     mesh.visible = box.checked && !under; if (!mesh.visible) return;
+    const SPEEDUP = Math.round(clamp(camera.position.distanceTo(controls.target) * 0.08, 20, 300) / 10) * 10;   // ~1500 m away: ×120
+    if (lbl && lbl.textContent !== String(SPEEDUP)) lbl.textContent = SPEEDUP;
     uni.uY.value = U.uTide.value + 0.45; renderer.getDrawingBufferSize(res); uni.uRes.value.set(res.x / 2, res.y / 2);
     for (let k = 0; k < n; k++) {
       let i = FLOW.at(HX[k], -HZ[k]);

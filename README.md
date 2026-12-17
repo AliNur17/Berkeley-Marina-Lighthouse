@@ -32,7 +32,7 @@ That's all. If your browser blocks something when opening from `file://`, serve 
 | Bubbles | every panel floats over the full-screen 3D view; tap its header to minimise it to a pill or expand it again (remembered) |
 | Quality | **Low / Medium / High** (saved, page reloads) |
 | Day strip + time slider (bottom) | day chips from 2 days ago to 3 days ahead with a swim-verdict dot; tapping one jumps to that day's best window. The slider moves hourly; **Now** returns to live. The 3D water, currents and tiles follow the selected hour |
-| Colour the water by | Layers bubble: **Temperature**, **Depth** (modelled coves), **Movement** (surface water speed). Ticked layers are averaged; none = natural colour. **Currents** shows streaks carried by the computed flow (×40 speed) |
+| Colour the water by | Layers bubble: **Temperature**, **Depth** (modelled coves), **Movement** (surface water speed). Ticked layers are averaged; none = natural colour. **Currents** shows streaks carried by the computed flow (sped up ×20–300 with zoom; the label shows the factor) |
 | Demo mode | Layers bubble: checkbox + sliders for wave height, direction, period, temperature, quality (time slider paused) |
 
 ## Architecture
@@ -269,7 +269,9 @@ The quality index is the worst of three 0–1 scores (`ideal` → 1, `poor` → 
   status, time, source and badge (behind a tap when minimised).
 - **White map.** Land, coastline, roads, buildings and docks are plain near-white with light shading, so only the water,
   seabed and currents carry colour.
-- **Current streaks.** Short fading streaks drift with the computed current at ×40 speed (labelled), so slow tidal flow is visible.
+- **Current streaks.** Fading white streaks drift with the computed current. Each trail is where the particle was over the
+  last 8 s at the shown speed-up, which scales with zoom (×20 close in, ~×120 at the default view, up to ×300) so trails
+  keep a readable length; the label shows the current factor. Longer trail = faster current.
 - **Underwater view.** Tap the water in the normal view, then **Dive here** in the probe (or the Underwater button):
   the camera starts at that spot, about 1.5 m below the surface (mid-depth where shallower). Without a tap it starts in
   open water by the outer harbour. The water is drawn clear (no murk; only distant fade, `CONFIG.underwaterView.clearM`)
