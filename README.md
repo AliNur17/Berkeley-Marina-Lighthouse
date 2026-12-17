@@ -42,6 +42,7 @@ index.html
 ├─ <script id="geo">      OpenStreetMap geometry, pre-projected to local metres (≈230 KB JSON)
 ├─ <script id="bathy">    NOAA BlueTopo seabed, 5 m grid, int8 decimetres vs MSL, base64 (≈110 KB),
 │                          plus a 1 m Shorebird Park topobathy patch (3DEP lidar + BlueTopo, deflated, ≈37 KB)
+├─ <script id="hazards">  rocks, a post and a snag: NOAA chart + NAIP aerial photos (tools/bake-hazards.mjs)
 ├─ importmap               three@0.170.0 + OrbitControls + BufferGeometryUtils + GPUComputationRenderer from jsDelivr
 └─ <script type="module">
    ├─ CONFIG / QUALITY     everything you may want to edit (top of the script)
@@ -63,6 +64,7 @@ index.html
 
 tools/bake-osm.mjs         one-time data prep (Node 18+, no dependencies): Overpass → index.html
 tools/bake-bathy.mjs       one-time data prep: NOAA BlueTopo GeoTIFF → 5 m grid, + USGS 3DEP 1 m patch → index.html
+tools/bake-hazards.mjs     one-time data prep: NOAA ENC hazards + NAIP-derived rock toe → index.html
 ```
 
 Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (Three.js y is up).
@@ -80,6 +82,7 @@ Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (T
 | Map | OpenStreetMap via Overpass API, baked 2026-12-17 | — | — |
 | Seabed | NOAA Office of Coast Survey, National Bathymetric Source **BlueTopo** tile BH44J5D6 (4 m, NAVD88), baked 2026-12-17 | — | — |
 | Shorebird Park terrain | **USGS 3DEP** 1 m DEM (lidar, NAVD88) via the 3DEPElevation ImageServer, merged with BlueTopo below the lidar waterline, baked 2026-12-16 | — | — |
+| Rocks & obstructions | **NOAA ENC** (ENC Direct to GIS: rocks, obstructions, wrecks, piles; chart source GC-11227, 2013) + **USDA NAIP** aerial photos 2012–2024 via Microsoft Planetary Computer | — | RECORDED |
 
 **Badges.** LIVE = measurement younger than `maxAgeMin` (90 min NOAA, 180 min USGS). DELAYED = measurement, but older.
 RECORDED = a past measurement picked with the time slider.
@@ -191,6 +194,24 @@ seabed so the edges meet. The heights are row-delta encoded and deflated; the ap
 roads are painted onto the terrain instead), the 5 m seabed, and the wave model's land mask. Ground above +2.5 m MSL is
 land; lower ground (rock toe, beach) floods and dries with the tide. Buildings stand on the lidar ground, and the probe
 and underwater camera use the 1 m heights. Low quality draws every second post (2 m).
+
+**Rocks and obstructions.** `tools/bake-hazards.mjs` lists what is charted between Shorebird Park and Brickyard Cove in
+NOAA's electronic charts: three rocks that cover and uncover off Shorebird Park's east shore, a post (pile) at the end of
+the sailing-basin dock, and a ruined snag that is always under water near the basin mouth. It adds a rock-armour toe
+around the Brickyard peninsula tip found in USDA NAIP aerial photos. Seven years (2012–2024) were registered to the map;
+the check against the OSM and lidar shorelines matched to within a pixel or two. For each year every water pixel at
+least 3 m from shore was compared with the mean of the water around it (±15 m). Only features dark in at least 6 of 7
+years were kept, and each was checked by eye. What the photos could not show: the Bay is too turbid for anything
+submerged away from shore. The charted rocks off Shorebird Park are not visible in any year (the flight tides are
+unknown), and dark spots along that shore are mixed with tree shadow, so none were added there. BlueTopo was also
+searched for seabed highs, but in this basin it is built from sparse older soundings with about ±1 m uncertainty, so
+its 1–2 m bumps cannot be told apart from interpolation and none were used.
+
+In the app each item becomes low-poly boulders or a wooden post/trunk. A pink ring at the surface marks each one from
+above (Layers: "Rocks & obstructions"). The probe names the nearest item within 150 m, with its source. Positions are
+RECORDED (charts and photos, about ±5–10 m); heights are estimates, because the chart gives no depths here:
+"covers and uncovers" rocks top out at −0.3 m MSL, the rock toe near the surface, and the snag below low water. The
+rocks are smaller than a wave-model cell, so waves pass over them.
 
 **Currents.** `FLOW` computes the depth-averaged current on a 10 m grid over the same box (`solveFlow`):
 
@@ -372,6 +393,6 @@ check `chrome://gpu` or `about:support`. On remote desktops or VMs, WebGL may be
 ## Attribution and licences
 
 - Map data © OpenStreetMap contributors, ODbL 1.0 — https://www.openstreetmap.org/copyright
-- Water data: NOAA CO-OPS and USGS (U.S. public domain). Bathymetry: NOAA National Bathymetric Source BlueTopo (U.S. public domain). Shorebird Park terrain: USGS 3DEP (U.S. public domain). Marine model: Open-Meteo (CC BY 4.0).
+- Water data: NOAA CO-OPS and USGS (U.S. public domain). Bathymetry: NOAA National Bathymetric Source BlueTopo (U.S. public domain). Shorebird Park terrain: USGS 3DEP (U.S. public domain). Rocks: NOAA ENC and USDA NAIP (U.S. public domain). Marine model: Open-Meteo (CC BY 4.0).
 - Three.js (MIT). No Google imagery, tiles or 3D assets are used.
 - Code: see `LICENSE`.

@@ -184,6 +184,7 @@
     <div class="mut">Water quality: poorer water is browner, cloudier and carries foam streaks</div>
     <div class="bar" id="wqBar" style="margin-left:0"></div><div class="ticks" style="margin-left:0"><span>Poor</span><span>Fair</span><span>Good</span></div>
     <label class="ly"><input type="checkbox" id="tracers" checked> Current streaks <span class="mut">(×<span id="trX">40</span> speed, 8 s trails)</span></label>
+    <label class="ly"><input type="checkbox" id="hazOn" checked> Rocks &amp; obstructions <span class="mut">(NOAA chart + aerial photos; pink rings)</span></label>
   </div>
   <div class="sec keyl">
     <span><span class="badge live">LIVE</span> recent measurement</span><span><span class="badge delayed">DELAYED</span> old measurement</span>
@@ -281,6 +282,7 @@
   setTimeout(function () { if (!window.__marinaStarted) showFatal('<b>The 3D engine did not load.</b><br>Three.js is loaded from cdn.jsdelivr.net: check your internet connection, firewall, proxy or ad-blocker, then reload. Use a current Chrome, Edge, Firefox or Safari. See README → Troubleshooting.'); }, 15000);
 </script>
 
+<script id="hazards" type="application/json">{"source":"NOAA ENC (ENC Direct to GIS) + USDA NAIP 2012–2024 aerial imagery","baked":"2026-12-17","items":[{"src":"enc","kind":"rock","e":231.8,"n":-441.7,"note":"covers and uncovers, depth unknown","watlev":4,"sord":"20130826","sorind":"US,US,graph,GC-11227"},{"src":"enc","kind":"rock","e":208.9,"n":-495.9,"note":"covers and uncovers, depth unknown","watlev":4,"sord":"20130826","sorind":"US,US,graph,GC-11227"},{"src":"enc","kind":"rock","e":221,"n":-464.6,"note":"covers and uncovers, depth unknown","watlev":4,"sord":"20130826","sorind":"US,US,graph,GC-11227"},{"src":"enc","kind":"obstruction","e":1074.6,"n":-865.5,"note":"snag/stump, always under water, ruined, depth unknown","watlev":3,"sord":"20130826","sorind":"US,US,graph,GC-11227, DD-28936(CEF)"},{"src":"enc","kind":"pile","e":506.8,"n":-355.8,"note":"post, depth unknown","watlev":null,"sord":"20130826","sorind":"US,US,graph,GC-11227"},{"src":"naip","kind":"rock","e":1119.5,"n":-675,"area":34.9,"note":"rock-armour toe, dark in 7 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1104.5,"n":-702.5,"area":22,"note":"rock-armour toe, dark in 7 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1047,"n":-358.5,"area":13.3,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1055.5,"n":-706.5,"area":10.8,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1125.5,"n":-647.5,"area":7.9,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1104,"n":-548.5,"area":4.7,"note":"rock-armour toe, dark in 7 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1073,"n":-722,"area":2.9,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1018,"n":-549.5,"area":1.8,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1098.5,"n":-709,"area":1.8,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"},{"src":"naip","kind":"rock","e":1094.5,"n":-713.5,"area":1.4,"note":"rock-armour toe, dark in 6 of 7 NAIP years (2012–2024)"}]}</script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1492,6 +1494,41 @@ function view(kind) {
   controls.target.copy(t); controls.update();
 }
 
+// ---------------- rocks, piles and obstructions (tools/bake-hazards.mjs: NOAA chart + NAIP aerials 2012–2024) ----------------
+// Positions are recorded; heights are estimates (the chart gives no depths here): "covers and uncovers" rocks top out at
+// −0.3 m MSL (dry below mid-low tide), aerial rock-toe clusters near the surface, the ruined snag always below low water.
+// shortcut: rocks are drawn and listed in the probe but are smaller than a wave-model cell, so waves pass over them.
+const HAZ = JSON.parse($('hazards').textContent).items || [];
+const HAZ_NAME = { rock: 'rock', pile: 'post (pile)', obstruction: 'obstruction', wreck: 'wreck', hulk: 'hulk' };
+const hazMarks = (() => {
+  if (!HAZ.length) return null;
+  const rnd = (q => () => (q = q * 16807 % 2147483647) / 2147483647)(11);   // seeded: the same rocks on every load
+  const ground = (e, n) => { const b = bedAt(e, n); return b >= 10 ? -0.8 : b; }, rocks = [], wood = [];
+  const rock = (e, n, r, top) => {   // squashed low-poly boulder resting on the bed, no higher than top (m MSL)
+    const b = ground(e, n), hgt = Math.max(0.3, Math.min(r * 1.4, top - b)), g = new THREE.IcosahedronGeometry(1, 0);
+    g.scale(r * (0.8 + rnd() * 0.4), hgt / 2, r * (0.8 + rnd() * 0.4)); g.rotateY(rnd() * 6.28); g.translate(e, b + hgt / 2 - 0.15, -n); rocks.push(g); };
+  for (const h of HAZ) {
+    if (h.kind === 'rock' && h.src === 'enc') { rock(h.e, h.n, 1.3, -0.3); for (let k = 0; k < 4; k++) { const a = rnd() * 6.28, d = 1.5 + rnd() * 1.5; rock(h.e + d * Math.cos(a), h.n + d * Math.sin(a), 0.5 + rnd() * 0.4, -0.7); } }
+    else if (h.kind === 'rock') { const R = Math.sqrt(h.area / Math.PI) + 1, m = Math.min(8, Math.max(2, Math.round(h.area / 3)));
+      for (let k = 0; k < m; k++) { const a = rnd() * 6.28, d = R * Math.sqrt(rnd()); rock(h.e + d * Math.cos(a), h.n + d * Math.sin(a), 0.5 + rnd() * 0.5, -0.4 + rnd() * 0.6); } }
+    else if (h.kind === 'pile') { const b = ground(h.e, h.n); wood.push(new THREE.CylinderGeometry(0.15, 0.17, 2.3 - b, 8).translate(h.e, (2.3 + b) / 2, -h.n)); }   // top +2.3 m MSL
+    else { const b = ground(h.e, h.n), L = 2.4, g = new THREE.CylinderGeometry(0.18, 0.3, L, 7);   // snag: tilted trunk and a branch stub, top below low water
+      g.rotateZ(1.1).rotateY(rnd() * 6.28).translate(h.e, Math.min(b + 0.6, -1.4), -h.n); wood.push(g, new THREE.CylinderGeometry(0.08, 0.1, 0.9, 6).rotateX(0.5).translate(h.e + 0.4, Math.min(b + 0.9, -1.3), -h.n)); }
+  }
+  addMesh(rocks, bedMat({ color: '#77736a', flatShading: true }));
+  addMesh(wood, lambert({ color: '#5e4b3a' }));
+  // surface rings (chart-magenta, constant screen size) so submerged hazards show from above
+  const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), c = cv.getContext('2d');
+  c.lineWidth = 9; c.strokeStyle = '#fff'; c.beginPath(); c.arc(32, 32, 22, 0, 7); c.stroke(); c.lineWidth = 5; c.strokeStyle = '#d6336c'; c.stroke();
+  const pts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(HAZ.flatMap(h => [h.e, 0.6, -h.n]), 3)),
+    new THREE.PointsMaterial({ size: 18, sizeAttenuation: false, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, fog: false }));
+  pts.renderOrder = 8; pts.frustumCulled = false; scene.add(pts); return pts;
+})();
+function nearestHazard(e, n, max = 150) {   // → { h, d, dir } or null
+  let best = null; for (const h of HAZ) { const d = Math.hypot(h.e - e, h.n - n); if (d <= max && (!best || d < best.d)) best = { h, d, dir: (Math.atan2(h.e - e, h.n - n) * 180 / Math.PI + 360) % 360 }; }
+  return best;
+}
+
 // ---------------- probe: tap the water for local depth, current and model waves ----------------
 const LAT0 = GEO.origin ? GEO.origin[0] : 37.866, LON0 = GEO.origin ? GEO.origin[1] : -122.318;
 const probeEl = () => $('probe');
@@ -1525,7 +1562,7 @@ function probe(p) {   // p: world point on the water surface → fills #probe; r
   const lat = LAT0 + n / 110574, lon = LON0 + e / (111320 * Math.cos(LAT0 * Math.PI / 180));
   const cur = currentAt(e, n), sp = Math.hypot(cur.x, cur.y), dir = (Math.atan2(cur.x, cur.y) * 180 / Math.PI + 360) % 360;
   const H = inSurvey ? modelWaveAt(c) : null, sd = shoreDist(c);
-  const B = k => `<span class="badge ${k === 'MODEL' ? 'estimated model' : 'estimated'}">${k}</span>`;
+  const B = k => `<span class="badge ${k === 'MODEL' ? 'estimated model' : k === 'RECORDED' ? 'recorded' : 'estimated'}">${k}</span>`, hz = nearestHazard(e, n);
   const row = (label, value, badge = '') => `<div class="pr-row"><span>${esc(label)}</span><b>${value} ${badge}</b></div>`;
   const canDive = h >= 0.6;   // deep enough to put the camera under the surface
   if (!UW.on && canDive) UW.pick = { e, n };   // tapping above the water chooses where Underwater starts
@@ -1538,6 +1575,8 @@ function probe(p) {   // p: world point on the water surface → fills #probe; r
     row('Current', sp < 0.005 ? 'slack (<1 cm/s)' : `${(sp * 100).toFixed(0)} cm/s toward ${compass(dir)} (${Math.round(dir)}°)`, B(cur.model ? 'MODEL' : 'ESTIMATED')) +
     row('Wave height', H != null ? `${H.toFixed(2)} m` : `${U.uHs.value.toFixed(2)} m offshore`, B(H != null ? 'MODEL' : 'ESTIMATED')) +
     (sd != null ? row('Nearest shore or dry flat', `~${Math.round(sd)} m`, B('ESTIMATED')) : '') +
+    (hz ? row('Nearest rock or obstruction', `${HAZ_NAME[hz.h.kind] || hz.h.kind} ~${Math.round(hz.d)} m ${compass(hz.dir)}`, B('RECORDED')) +
+      `<div class="mut">${esc(hz.h.note)}. ${hz.h.src === 'enc' ? 'NOAA chart' + (hz.h.sord ? ' (source ' + hz.h.sord.slice(0, 4) + ')' : '') : 'USDA NAIP aerial photos'}; position ±5–10 m.</div>` : '') +
     `<div class="mut">At the time on the slider. Depth: NOAA BlueTopo survey${inSurvey ? '' : ' (outside it: assumed)'} + NOAA tide. Current: ${cur.model ? 'cove-flow model' : 'NOAA SFB1218 prediction'}. Wave: ${H != null ? 'wave-model snapshot here' : 'offshore value'}. Not safety advice.</div>`;
   el.querySelector('.pr-x').onclick = () => { el.hidden = true; marker.visible = false; };
   const dive = el.querySelector('.pr-dive'); if (dive) dive.onclick = () => { el.hidden = true; view('underwater'); };
@@ -1580,6 +1619,7 @@ renderer.setAnimationLoop(now => {
   U.uMurk.value += (target.murk - U.uMurk.value) * e; U.uSpeedOut.value += (target.speedOut - U.uSpeedOut.value) * e;
   U.uTide.value += (target.tide - U.uTide.value) * e;
   for (const f of floats) { f.position.y = U.uTide.value; f.updateMatrix(); }
+  if (hazMarks) { hazMarks.position.y = U.uTide.value; hazMarks.visible = $('hazOn').checked && !UW.on; }
   U.uCurOff.value.x += U.uCurAmb.value.x * dt; U.uCurOff.value.y -= U.uCurAmb.value.y * dt;   // world z = −north
   // underwater: keep the camera off the seabed, then switch fog, background and clip planes by which side of the surface it is on
   if (UW.on) { const b = bedAt(camera.position.x, -camera.position.z);
