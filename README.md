@@ -40,7 +40,8 @@ That's all. If your browser blocks something when opening from `file://`, serve 
 ```
 index.html
 ├─ <script id="geo">      OpenStreetMap geometry, pre-projected to local metres (≈230 KB JSON)
-├─ <script id="bathy">    NOAA BlueTopo seabed, 5 m grid, int8 decimetres vs MSL, base64 (≈110 KB)
+├─ <script id="bathy">    NOAA BlueTopo seabed, 5 m grid, int8 decimetres vs MSL, base64 (≈110 KB),
+│                          plus a 1 m Shorebird Park topobathy patch (3DEP lidar + BlueTopo, deflated, ≈37 KB)
 ├─ importmap               three@0.170.0 + OrbitControls + BufferGeometryUtils + GPUComputationRenderer from jsDelivr
 └─ <script type="module">
    ├─ CONFIG / QUALITY     everything you may want to edit (top of the script)
@@ -61,7 +62,7 @@ index.html
    └─ render loop          eases water uniforms toward new conditions over ~2 s
 
 tools/bake-osm.mjs         one-time data prep (Node 18+, no dependencies): Overpass → index.html
-tools/bake-bathy.mjs       one-time data prep: NOAA BlueTopo GeoTIFF → 5 m grid → index.html
+tools/bake-bathy.mjs       one-time data prep: NOAA BlueTopo GeoTIFF → 5 m grid, + USGS 3DEP 1 m patch → index.html
 ```
 
 Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (Three.js y is up).
@@ -78,6 +79,7 @@ Coordinates: origin at 37.866 N, 122.318 W; x = metres east, z = metres south (T
 | **Current** (bay flow, drives the cove currents and the waves) | NOAA CO-OPS **SFB1218 Emeryville Marina** `currents_predictions` (harmonic prediction, bin 1, hourly, ~3 km S) | none → simulated (still water) | ESTIMATED |
 | Map | OpenStreetMap via Overpass API, baked 2026-12-17 | — | — |
 | Seabed | NOAA Office of Coast Survey, National Bathymetric Source **BlueTopo** tile BH44J5D6 (4 m, NAVD88), baked 2026-12-17 | — | — |
+| Shorebird Park terrain | **USGS 3DEP** 1 m DEM (lidar, NAVD88) via the 3DEPElevation ImageServer, merged with BlueTopo below the lidar waterline, baked 2026-12-16 | — | — |
 
 **Badges.** LIVE = measurement younger than `maxAgeMin` (90 min NOAA, 180 min USGS). DELAYED = measurement, but older.
 RECORDED = a past measurement picked with the time slider.
@@ -109,7 +111,10 @@ The legacy USGS endpoint (`waterservices.usgs.gov/nwis`) now returns 403. This a
 - Seabed: 93% of the box is surveyed. Unsurveyed water is assumed 1 m below MSL. BlueTopo blends surveys of different
   ages, and marina basins are dredged periodically, so local depths can be off by tens of centimetres.
 - If the GPU can't render to float textures (rare; some old mobiles), the model switches off and the wave card says so.
-- Map simplifications: flat terrain (land at +3 m, so César Chávez Park's hill is flat), building heights from OSM
+- Shorebird Park (local x −27.5…332.5, y −562.5…−152.5 m) uses real 1 m lidar terrain. 3DEP is hydro-flattened, so the
+  slope below the lidar waterline is BlueTopo's, which can leave a short drop at the rock toe; the outer 15 m of the patch
+  blends into the flat +3 m land and 5 m seabed around it.
+- Map simplifications: flat terrain outside Shorebird Park (land at +3 m, so César Chávez Park's hill is flat), building heights from OSM
   `height` / `building:levels`, otherwise 6 m. Multipolygon inner rings (courtyards) are ignored. The coarse Bay
   coastline (SF, Marin, Angel Island, Treasure Island) is context only, and everything east of the baked area is treated as land.
 - OSM park polygons that are more than 20% water (e.g. McLaughlin Eastshore State Park includes open water) are
@@ -177,6 +182,15 @@ reminds you that harbour basins and boat channels are often closed to swimming, 
 on a 5 m grid and converts NAVD88 to mean sea level (MSL is 0.997 m above NAVD88 at NOAA 9414863 Richmond). Depths run
 from 0.4 m on the mudflats to 9.4 m in the dredged marina basin. The seabed is drawn as a mesh, mud-coloured when
 shallow and darker when deep. Land and breakwaters come from the same OSM outlines as the map.
+
+**Shorebird Park at 1 m.** The same script fetches the USGS 3DEP 1 m DEM for the park and its shores (cached in
+`tools/.osm-cache/3dep-shorebird.tif`). Each 1 m post takes lidar where it is above 3DEP's flattened water surface
+(NAVD88 > 0.05 m) and BlueTopo below that, converted to MSL; the outer 15 m fades into OSM land at +3 m or the 5 m
+seabed so the edges meet. The heights are row-delta encoded and deflated; the app inflates them with
+`DecompressionStream`. In the app the patch replaces, inside its box: the flat land and its overlays (lawns, paths and
+roads are painted onto the terrain instead), the 5 m seabed, and the wave model's land mask. Ground above +2.5 m MSL is
+land; lower ground (rock toe, beach) floods and dries with the tide. Buildings stand on the lidar ground, and the probe
+and underwater camera use the 1 m heights. Low quality draws every second post (2 m).
 
 **Currents.** `FLOW` computes the depth-averaged current on a 10 m grid over the same box (`solveFlow`):
 
@@ -303,7 +317,7 @@ This queries Overpass (with retry and backoff; the public server is often busy) 
 `<script id="geo">` block. Raw responses are cached in `tools/.osm-cache/` (git-ignored); delete it to re-download.
 Change `CORE` (detailed box), `WIDE` (coastline box) or `ORIGIN` at the top of the script.
 
-`node tools/bake-bathy.mjs` rewrites only `<script id="bathy">`. To move or grow the modelled area, change `REGION`
+`node tools/bake-bathy.mjs` rewrites only `<script id="bathy">`. `PATCH` sets the 1 m box; keep its edges on x ≡ y ≡ 2.5 (mod 5) so it meets the seabed mesh. To move or grow the modelled area, change `REGION`
 (local metres) and, if it leaves tile BH44J5D6, `TIFF_URL` (find tiles in the BlueTopo tile-scheme GeoPackage in
 the same bucket). A larger area means a larger GPU grid.
 
@@ -358,6 +372,6 @@ check `chrome://gpu` or `about:support`. On remote desktops or VMs, WebGL may be
 ## Attribution and licences
 
 - Map data © OpenStreetMap contributors, ODbL 1.0 — https://www.openstreetmap.org/copyright
-- Water data: NOAA CO-OPS and USGS (U.S. public domain). Bathymetry: NOAA National Bathymetric Source BlueTopo (U.S. public domain). Marine model: Open-Meteo (CC BY 4.0).
+- Water data: NOAA CO-OPS and USGS (U.S. public domain). Bathymetry: NOAA National Bathymetric Source BlueTopo (U.S. public domain). Shorebird Park terrain: USGS 3DEP (U.S. public domain). Marine model: Open-Meteo (CC BY 4.0).
 - Three.js (MIT). No Google imagery, tiles or 3D assets are used.
 - Code: see `LICENSE`.
